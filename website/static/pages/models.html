@@ -4,13 +4,17 @@
 </div>
 <div class="page-head">
   <div class="overline"><i></i> Methods &amp; evaluation</div>
-  <h1>Conductivity models</h1>
+  <h1>Models and methods</h1>
   <p>
-    Two models approach the same regression problem with different
-    representations. Their weights are offline in this release; the descriptions
-    below define what will be connected.
+    Coordination and conductivity are separate prediction tasks. Availability is reported independently for each model.
   </p>
 </div>
+<section class="method"><div class="method-id">STRUCTURE</div><div>
+<div class="section-line"><h2>Coordination numbers</h2><span class="badge" data-status="coordination">Checking status…</span></div>
+<p>The automatic mode estimates the cation–anion and cation–solvent coordination numbers from ion identities, molecular descriptors and molality. Each output is a dimensionless average, so a fractional value is meaningful.</p>
+<dl><dt>Fitted models</dt><dd>Two ExtraTrees regressors use the original 40 composition features. The released predictors were refitted on all 5,616 formulations after evaluation. They are separate from the models fitted inside the random and solvent holdouts.</dd>
+<dt>Property source</dt><dd>The fitted model estimates MD-derived coordination. Manual mode uses both values entered by the user. Neither mode retrieves a coordination label as a substitute for a prediction.</dd>
+<dt>Applicability</dt><dd>Single-salt, single-solvent formulations in the OEDB catalog at 298 K. A new solvent requires separate evaluation.</dd></dl></div></section>
 <section class="method">
   <div class="method-id">01 / TABULAR</div>
   <div>
@@ -33,7 +37,7 @@
       </dd>
       <dt>Prediction target</dt>
       <dd>
-        log₁₀(σ + 10⁻⁶), with σ expressed in mS/cm. The original inverse
+        log<sub>10</sub>(σ + 10<sup>−6</sup>), with σ expressed in mS/cm. The original inverse
         transformation is required for reported conductivity.
       </dd>
     </dl>
@@ -83,9 +87,9 @@
   <h2>Compare like with like</h2>
   <p>
     Use matching record IDs and the same split for both models. Select on
-    validation log RMSE, then report held-out raw R², log R², MAE (mS/cm) and
+    validation log RMSE, then report held-out raw R<sup>2</sup>, log R<sup>2</sup>, MAE (mS/cm) and
     log RMSE. Report complete-solvent holdout separately from random-split
     interpolation.
   </p>
-  <a class="textlink" href="/predict">Open the formulation workspace →</a>
+  <a class="textlink" href="/predict">Open the formulation workspace</a>
 </section>

@@ -1,0 +1,13 @@
+**
+!website/
+!website/app/
+!website/app/**
+!website/static/
+!website/static/**
+!website/requirements.txt
+!website/requirements-coordination.txt
+!website/Dockerfile
+!data/
+!data/raw/
+!data/raw/oedb_electrolytes_v2026_05_11.csv
+**/__pycache__/

@@ -32,21 +32,22 @@
 <div class="section-line explore-head">
   <div>
     <div class="overline">Filtered dataset</div>
-    <h2>Conductivity profiles</h2>
+    <h2>Property profiles</h2>
   </div>
   <span class="badge" id="count" aria-live="polite">Loading…</span>
 </div>
 <div class="chart-box">
   <div class="tabs" aria-label="Select figure">
-    <button type="button" data-plot="distribution" aria-pressed="true">
-      Distribution</button
-    ><button type="button" data-plot="trend" aria-pressed="false">
-      Concentration</button
-    ><button type="button" data-plot="solvents" aria-pressed="false">
-      Solvent comparison
-    </button>
+    <button type="button" data-plot="distribution" aria-pressed="true">Distribution</button>
+    <button type="button" data-plot="trend" aria-pressed="false">Conductivity by molality</button>
+    <button type="button" data-plot="solvents" aria-pressed="false">Solvent comparison</button>
+    <button type="button" data-plot="coordination" aria-pressed="false">Coordination by molality</button>
+    <button type="button" data-plot="cncond" aria-pressed="false">Conductivity by coordination</button>
+    <button type="button" data-plot="correlations" aria-pressed="false">Correlations</button>
   </div>
   <div class="chart-body">
+    <label class="plot-control" id="kind-control" hidden>Coordination number<select id="kind"><option value="coordination_cation_anion">Cation–anion</option><option value="coordination_cation_solvent">Cation–solvent</option></select></label>
+    <label class="plot-control" id="property-control" hidden>Solvent comparison property<select id="property"><option value="conductivity">Conductivity (mS/cm)</option><option value="viscosity_mpa_s">Viscosity (mPa·s)</option><option value="coordination_cation_anion">Cation–anion coordination</option><option value="coordination_cation_solvent">Cation–solvent coordination</option></select></label>
     <div class="section-line">
       <h3 id="plot-title">Conductivity distribution</h3>
       <span class="kicker">OEDB / MD</span>
@@ -62,7 +63,7 @@
       <h2>Formulation records</h2>
     </div>
     <a class="button" id="export" href="/api/dataset/export.csv" download
-      >Export CSV ↓</a
+      >Export CSV</a
     >
   </div>
   <p class="hint">
@@ -97,8 +98,8 @@
   <div class="pager">
     <span id="page-info" role="status"></span>
     <div>
-      <button id="prev" class="button" disabled>← Previous</button
-      ><button id="next" class="button" disabled>Next →</button>
+      <button id="prev" class="button" disabled>Previous</button
+      ><button id="next" class="button" disabled>Next</button>
     </div>
   </div>
 </section>

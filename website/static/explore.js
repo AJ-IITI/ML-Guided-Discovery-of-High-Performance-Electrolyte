@@ -1,5 +1,5 @@
-import { byId as $, count, number, choices, get, error } from "./ui.js";
-import { trend, histogram, solvents } from "./charts.js";
+import { byId as $, count, number, choices, get, error, chemicalLabel } from "./ui.js";
+import { trend, histogram, solvents, correlation, coordinationBins } from "./charts.js";
 export async function explore(s) {
   const form = $("filters"),
     params = new URLSearchParams(location.search),
@@ -12,7 +12,7 @@ export async function explore(s) {
     ["solvent", "All solvents"],
   ]) {
     choices(select[key], s.choices[key], label, (v) =>
-      key === "solvent" ? s.solvent_names[v] + " (" + v + ")" : v,
+      key === "solvent" ? s.solvent_names[v] + " (" + v + ")" : chemicalLabel(key,v),
     );
   }
   for (const k of ["q", "cation", "anion", "solvent", "availability"])
@@ -30,29 +30,24 @@ export async function explore(s) {
   }
   function renderPlot() {
     if (!figure) return;
-    const titles = {
-      distribution: "Conductivity distribution",
-      trend: "Conductivity versus concentration",
-      solvents: "Median conductivity by solvent",
-    };
-    const captions = {
-      distribution: "Bars count source records in each decade of conductivity.",
-      trend:
-        "Each point is the median for a cation at a sampled molality; lines connect medians, not model fits.",
-      solvents:
-        "Solvents are ordered by median simulated conductivity (mS/cm) within the current filters.",
-    };
-    $("plot-title").textContent = titles[active];
-    $("plot-caption").textContent =
-      captions[active] +
-      " " +
-      count(figure.n) +
-      " reported values; " +
-      count(figure.missing) +
-      " missing excluded.";
-    if (active === "trend") trend(chart, figure.trend);
-    else if (active === "distribution") histogram(chart, figure.histogram);
-    else solvents(chart, figure.solvents);
+    const kind = $("kind").value, prop=$("property").value, name=$("kind").selectedOptions[0].text,
+      pname=$("property").selectedOptions[0].text, coord=figure.coordination[kind];
+    $("kind-control").hidden=!(active==="coordination"||active==="cncond");
+    $("property-control").hidden=active!=="solvents";
+    const titles={distribution:"Conductivity distribution",trend:"Conductivity versus molality",solvents:pname+" by solvent",
+      coordination:name+" coordination versus molality",cncond:"Conductivity versus "+name.toLowerCase()+" coordination",correlations:"Pairwise property correlations"};
+    const captions={distribution:"Counts by decade of simulated conductivity. ",trend:"Each point is the median for a cation at a sampled molality. ",
+      solvents:"Solvents are ordered by their median within the current filters. ",coordination:"Medians across all matching coordination-labelled records, including rows without conductivity. ",
+      cncond:"Median simulated conductivity per coordination interval of width 0.5. Empty bins are omitted. ",correlations:"Pearson correlations use raw values and pairwise complete records. Undefined means too few pairs or no variation; the diagonal is omitted. Associations do not establish causation. "};
+    const usesConductivity=["distribution","trend","cncond"].includes(active)||(active==="solvents"&&prop==="conductivity");
+    $("plot-title").textContent=titles[active];
+    $("plot-caption").textContent=captions[active]+(usesConductivity?count(figure.n)+" reported values; "+count(figure.missing)+" missing excluded.":count(figure.total)+" source records in filter.");
+    if(active==="trend")trend(chart,figure.trend);
+    else if(active==="distribution")histogram(chart,figure.histogram);
+    else if(active==="coordination")trend(chart,coord.trend,false,true);
+    else if(active==="cncond")coordinationBins(chart,coord.conductivity,name+" coordination");
+    else if(active==="correlations")correlation(chart,figure.correlations);
+    else solvents(chart,prop==="conductivity"?figure.solvents:figure.solvent_properties[prop],prop==="conductivity"?"mS/cm":prop==="viscosity_mpa_s"?"mPa·s":"");
   }
   async function refresh(replot = true) {
     const id = ++request;
@@ -85,8 +80,8 @@ export async function explore(s) {
         const tr = body.insertRow();
         for (const v of [
           r.id,
-          r.cation,
-          r.anion,
+          chemicalLabel("cation",r.cation),
+          chemicalLabel("anion",r.anion),
           r.solvent_name + " (" + r.solvent + ")",
           number(r.concentration_mol_kg),
           number(r.ionic_conductivity_ms_cm),
@@ -161,6 +156,7 @@ export async function explore(s) {
         renderPlot();
       }),
   );
+  $("kind").onchange=renderPlot; $("property").onchange=renderPlot;
   let width = 0;
   new ResizeObserver((entries) => {
     const w = Math.round(entries[0].contentRect.width);

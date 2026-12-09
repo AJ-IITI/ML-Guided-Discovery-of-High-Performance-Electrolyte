@@ -5,7 +5,8 @@ import { predict } from "./predict.js";
 async function init() {
   const page = document.body.dataset.page;
   if (page === "models") {
-    const { models } = await get("/api/models/status");
+    const state = await get("/api/models/status");
+    const models={...state.models,coordination:state.coordination};
     document
       .querySelectorAll("[data-status]")
       .forEach((el) => toolStatus(el, models[el.dataset.status]));

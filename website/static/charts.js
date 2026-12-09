@@ -88,13 +88,13 @@ function frame(el, label, xlabel, ylabel, compact) {
   }
   return { w, h, x0, x1, y0, y1, add, yaxis };
 }
-export function trend(el, data, compact = false) {
+export function trend(el, data, compact = false, coordination = false) {
   if (!data.length) return empty(el);
   const f = frame(
     el,
-    "Median simulated ionic conductivity by cation and molality",
+    coordination ? "Median coordination number by cation and molality" : "Median simulated ionic conductivity by cation and molality",
     "Molality (mol/kg)",
-    "Median σ (mS/cm)",
+    coordination ? "Median coordination number" : "Median σ (mS/cm)",
     compact,
   );
   const xs = [...new Set(data.map((p) => p.x))].sort((a, b) => a - b);
@@ -139,7 +139,7 @@ export function trend(el, data, compact = false) {
             p.x +
             " mol/kg · median " +
             fmt(p.median) +
-            " mS/cm · n=" +
+            (coordination ? " · n=" : " mS/cm · n=") +
             p.n,
         ),
       );
@@ -154,7 +154,7 @@ export function trend(el, data, compact = false) {
   if (!compact)
     table(
       el,
-      ["Cation", "Mol/kg", "Median (mS/cm)", "Records"],
+      ["Cation", "Molality (mol/kg)", coordination ? "Median coordination number" : "Median (mS/cm)", "Records"],
       data.map((p) => [p.cation, p.x, fmt(p.median), p.n]),
     );
 }
@@ -204,7 +204,7 @@ export function histogram(el, data) {
     data.map((b) => [b.low, b.high, b.count]),
   );
 }
-export function solvents(el, data) {
+export function solvents(el, data, unit="mS/cm") {
   if (!data.length) return empty(el);
   el.replaceChildren();
   const bars = document.createElement("div");
@@ -229,7 +229,41 @@ export function solvents(el, data) {
   el.append(bars);
   table(
     el,
-    ["Solvent", "Median (mS/cm)", "Records"],
+    ["Solvent", unit ? "Median ("+unit+")" : "Median coordination number", "Records"],
     data.map((s) => [s.name, fmt(s.median), s.n]),
   );
+}
+
+export function coordinationBins(el, data, title) {
+  if (!data.length) return empty(el);
+  const f=frame(el,"Median conductivity within coordination bins",title+" (dimensionless)","Median σ (mS/cm)",false);
+  const low=data[0].low,high=data.at(-1).high,x=v=>f.x0+(v-low)/(high-low)*(f.x1-f.x0);
+  const y=f.yaxis(Math.max(...data.map(p=>p.median)));
+  data.forEach(b=>{
+    const bar=f.add("rect",{x:x(b.low)+1,y:y(b.median),width:Math.max(1,x(b.high)-x(b.low)-2),height:f.y1-y(b.median),fill:"#477b85"});
+    bar.append(node("title",{},b.low+"–<"+b.high+": "+fmt(b.median)+" mS/cm (n="+b.n+")"));
+  });
+  const nt=Math.min(5,Math.max(2,Math.round((high-low)*2)));
+  for(let i=0;i<nt;i++){const v=low+(i+.5)*(high-low)/nt;f.add("text",{x:x(v),y:f.y1+16,"text-anchor":"middle"},fmt(v));}
+  table(el,["Lower (inclusive)","Upper (exclusive)","Median (mS/cm)","Records"],data.map(b=>[b.low,b.high,fmt(b.median),b.n]));
+}
+
+const PROPERTY_NAMES={concentration_mol_kg:"Molality",viscosity_mpa_s:"Viscosity",coordination_cation_anion:"Cation–anion CN",coordination_cation_solvent:"Cation–solvent CN",ionic_conductivity_ms_cm:"Conductivity"};
+export function correlation(el,data){
+  el.replaceChildren();
+  const tbl=document.createElement("table");tbl.className="matrix";
+  const keys=Object.keys(PROPERTY_NAMES),header=tbl.createTHead().insertRow(),body=tbl.createTBody();
+  for(const name of ["Property",...keys.map(k=>PROPERTY_NAMES[k])]){const th=document.createElement("th");th.textContent=name;header.append(th);}
+  for(const [i,a] of keys.entries()){
+    const row=body.insertRow(),h=document.createElement("th");h.scope="row";h.textContent=PROPERTY_NAMES[a];row.append(h);
+    for(const [j,b] of keys.entries()){
+      const td=row.insertCell();
+      if(i===j){td.textContent="—";td.title="Same variable";continue;}
+      const p=data.find(v=>(v.x===a&&v.y===b)||(v.x===b&&v.y===a));
+      td.textContent=p?.r==null?"n/a":p.r.toFixed(2);td.title="Complete pairs: "+(p?.n??0);
+      if(p?.r!=null)td.style.backgroundColor=(p.r<0?"rgba(181,125,70,":"rgba(60,135,144,")+(0.06+0.46*Math.abs(p.r))+")";
+    }
+  }
+  const wrap=document.createElement("div");wrap.className="table-wrap";wrap.append(tbl);el.append(wrap);
+  table(el,["First property","Second property","Pearson r","Paired records"],data.map(p=>[PROPERTY_NAMES[p.x],PROPERTY_NAMES[p.y],p.r==null?"Undefined":fmt(p.r),p.n]));
 }

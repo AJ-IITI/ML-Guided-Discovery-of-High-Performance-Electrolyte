@@ -176,6 +176,7 @@ def figures(rows):
         trend[r["cation"], r[CONC]].append(y)
         sol[r["solvent"]].append(y)
     return {
+        **structure_figures(rows),
         "total": len(rows),
         "n": len(valid),
         "missing": len(rows) - len(valid),
@@ -203,3 +204,54 @@ def figures(rows):
             key=lambda x: (-x["median"], x["code"]),
         ),
     }
+
+PHYSICAL = ("viscosity_mpa_s", "coordination_cation_anion", "coordination_cation_solvent")
+PROPERTIES = (CONC, *PHYSICAL, TARGET)
+
+
+@lru_cache(maxsize=1)
+def physical_ranges():
+    grouped = defaultdict(list)
+    for row in dataset():
+        grouped[row["solvent"]].append(row)
+    return {s: {k: (min(r[k] for r in rows), max(r[k] for r in rows))
+                for k in PHYSICAL} for s, rows in grouped.items()}
+
+
+def structure_figures(rows):
+    """Descriptive source statistics: do not call or fit a model to make a chart."""
+    from itertools import combinations
+    props = {}
+    for name in PHYSICAL[1:]:
+        groups = defaultdict(list)
+        bins = defaultdict(list)
+        for row in rows:
+            x = row[name]
+            groups[(row["cation"],row[CONC])].append(x)
+            if row[TARGET] is not None:
+                # Dimensionless coordination intervals; upper endpoint is exclusive.
+                bins[math.floor(x*2)].append(row[TARGET])
+        props[name] = {
+            "trend": [{"cation":c,"x":x,"median":median(v),"n":len(v)} for (c,x),v in sorted(groups.items())],
+            "conductivity": [{"low":i/2,"high":(i+1)/2,"median":median(v),"n":len(v)} for i,v in sorted(bins.items())]
+        }
+    pairs = []
+    for a,b in combinations(PROPERTIES,2):
+        vals = [(r[a],r[b]) for r in rows if r[a] is not None and r[b] is not None]
+        n=len(vals)
+        corr=None
+        if n>1:
+            xa,xb=(sum(x[i] for x in vals)/n for i in range(2))
+            cross=sum((x-xa)*(y-xb) for x,y in vals)
+            denom=math.sqrt(sum((x-xa)**2 for x,_ in vals)*sum((y-xb)**2 for _,y in vals))
+            # Constant groups can produce tiny nonzero variance through floating point.
+            if denom and len({x for x,_ in vals})>1 and len({y for _,y in vals})>1:
+                corr=max(-1,min(1,cross/denom))
+        pairs.append({"x":a,"y":b,"n":n,"r":corr})
+    by_solvent = defaultdict(list)
+    for row in rows:
+        by_solvent[row["solvent"]].append(row)
+    medians = {k: sorted([{"code":s,"name":SOLVENT_NAMES.get(s,s),
+                          "median":median(r[k] for r in v),"n":len(v)} for s,v in by_solvent.items()],
+                        key=lambda x:(-x["median"],x["code"])) for k in PHYSICAL}
+    return {"coordination":props,"correlations":pairs,"solvent_properties":medians}

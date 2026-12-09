@@ -29,3 +29,10 @@ export function toolStatus(el, model) {
   el.textContent =
     model.status === "MODEL_NOT_LOADED" ? "NOT LOADED" : model.status;
 }
+
+// Preserve the API's literal chemical codes; only format displayed labels.
+export function chemicalLabel(key, value) {
+  if (key === "cation") return String(value) + "⁺";
+  if (key === "anion") return String(value).replace(/[0-9]/g, c=>"₀₁₂₃₄₅₆₇₈₉"[Number(c)])+"⁻";
+  return String(value);
+}

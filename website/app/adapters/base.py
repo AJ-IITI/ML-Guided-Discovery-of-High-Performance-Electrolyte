@@ -15,7 +15,7 @@ class UnloadedPredictor:
     name: str
 
     def status(self):
-        return {"model": self.name, "status": "MODEL_NOT_LOADED", "loaded": False}
+        return {"model": self.name, "status": "MODEL_NOT_LOADED", "loaded": False, "version": None}
 
     def predict(self, formulation):
         return {**self.status(), "conductivity_mS_cm": None, "interval_mS_cm": None}

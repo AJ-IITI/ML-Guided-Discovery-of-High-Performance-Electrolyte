@@ -870,3 +870,13 @@ tbody tr:nth-child(even) {
     font-size: 11px;
   }
 }
+[hidden] { display: none !important; }
+.property-result { display:grid; grid-template-columns: 1fr auto; margin: 1rem 0 2rem; }
+.property-result dt, .property-result dd { padding:.45rem 0; border-bottom:1px solid var(--line); }
+.property-result dd { margin:0; font-variant-numeric:tabular-nums; }
+.tabs { flex-wrap:wrap; }
+.plot-control { max-width:22rem; margin:.5rem 0; }
+.chart details { max-width:100%; overflow:auto; }
+.chart .matrix { border-collapse:collapse; font-size:.82rem; }
+.chart .matrix td,.chart .matrix th { text-align:left; padding:.55rem; white-space:normal; }
+@media (max-width:700px) { .tabs button { padding:.45rem .2rem; } }

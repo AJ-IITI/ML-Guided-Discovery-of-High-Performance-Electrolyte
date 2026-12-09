@@ -88,7 +88,7 @@ class Portal(unittest.TestCase):
                 for t, a in d.tags
                 if t in ("input", "select") and "required" in a
             },
-            set(self.form),
+            set(self.form) - {"coordination_cation_anion", "coordination_cation_solvent"},
         )
 
     def test_health_and_schema_with_unloaded_models(self):
@@ -221,7 +221,7 @@ class Portal(unittest.TestCase):
         for keys in (["hgb_svr"], ["smited"], ["hgb_svr", "smited"]):
             res = self.client.post(
                 "/api/predict",
-                json={**self.form, "viscosity_mpa_s": 1.2, "models": keys},
+                json={**self.form, "viscosity_mpa_s": 1.2, "models": keys, "coordination_mode": "manual"},
             )
             self.assertEqual(res.status_code, 503)
             data = res.json()
