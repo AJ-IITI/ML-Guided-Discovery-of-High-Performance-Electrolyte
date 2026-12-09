@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import data_service as ds
 from .model_registry import REGISTRY
 from .adapters.coordination import CoordinationPredictor, KEYS
-from .adapters.viscosity import ViscosityPredictor
+from .adapters.phase3 import CPURelease, LOG
 from .access import protect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,17 +21,22 @@ STATIC = ROOT / "static"
 @asynccontextmanager
 async def lifespan(service: FastAPI):
     service.state.coordination = CoordinationPredictor.startup()
-    yield
+    service.state.cpu_release = CPURelease.startup()
+    try:
+        yield
+    finally:
+        service.state.coordination = CoordinationPredictor()
+        service.state.cpu_release = CPURelease()
 
 
 app = FastAPI(
     lifespan=lifespan,
     title="Electrolyte Atlas",
-    version="2.0",
-    description="OEDB simulation records and checkpoint-independent formulation validation.",
+    version="3.0",
+    description="OEDB data and CPU property prediction on the sampled formulation grid.",
 )
 app.middleware("http")(protect)
-VISCOSITY = ViscosityPredictor()
+
 
 @app.get("/healthz")
 def liveness():
@@ -74,8 +79,9 @@ def health(request: Request):
 
 @app.get("/api/models/status")
 def statuses(request: Request):
-    return {"models": {k: p.status() for k, p in REGISTRY.items()},
-            "coordination": engine(request).status(), "viscosity": VISCOSITY.status()}
+    release = cpu(request)
+    return {"models": {"hgb_svr": release.status("HGB-SVR"), "smited": REGISTRY["smited"].status()},
+            "coordination": engine(request).status(), "viscosity": release.status("Viscosity")}
 
 
 @app.get("/api/dataset/summary")
@@ -172,67 +178,100 @@ def coordination(form: Composition, request: Request):
                         content={**values, "domain": domain})
 
 
-class Formulation(Composition):
-    viscosity_mpa_s: Positive
-    coordination_mode: Literal["automatic", "manual"] = "automatic"
-    coordination_cation_anion: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)] | None = None
-    coordination_cation_solvent: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)] | None = None
-    temperature_K: Literal[298] = 298
-    models: list[Literal["hgb_svr", "smited"]] = Field(
-        default_factory=lambda: list(REGISTRY), min_length=1, max_length=2
-    )
+def cpu(request: Request):
+    return getattr(request.app.state, "cpu_release", CPURelease())
 
 
-@app.post(
-    "/api/predict",
-    responses={503: {"description": "Valid formulation; model weights not loaded"}},
-)
-def predict(form: Formulation, request: Request):
-    if len(form.models) != len(set(form.models)):
-        raise HTTPException(422, "Choose each model at most once.")
+def formulation_args(form):
+    return (form.cation, form.anion, form.solvent, form.concentration_mol_kg)
+
+
+@app.post("/api/viscosity")
+def viscosity(form: Composition, request: Request):
     validate_domain(form)
-    given = (form.coordination_cation_anion, form.coordination_cation_solvent)
-    if form.coordination_mode == "manual" and None in given:
-        raise HTTPException(422, "Manual mode requires both coordination numbers.")
-    if form.coordination_mode == "automatic" and any(v is not None for v in given):
-        raise HTTPException(422, "Automatic mode accepts no coordination values; use manual mode to supply them.")
-    inputs = form.model_dump(exclude={"models", "coordination_mode"}, exclude_none=True)
-    if form.coordination_mode == "automatic":
-        coordination = engine(request).predict(form)
-    else:
-        coordination = {"model": None, "version": None, "status": "USER_SUPPLIED", "source": "manual",
-                        **dict(zip(KEYS, given))}
-    ca, cs = (coordination[k] for k in KEYS)
-    warnings = ["Domain: a single solvent and salt at 298 K on the OEDB molality grid; interpolation within this catalog does not establish accuracy for new solvents."]
-    ranges = ds.physical_ranges()[form.solvent]
-    for field, value, title in (("viscosity_mpa_s", form.viscosity_mpa_s, "Viscosity"),
-                                ("coordination_cation_anion", ca, "Cation–anion coordination"),
-                                ("coordination_cation_solvent", cs, "Cation–solvent coordination")):
-        low, high = ranges[field]
-        if value is not None and not low <= value <= high:
-            warnings.append(f"{title} is outside the observed range for this solvent ({low:.4g} to {high:.4g}).")
-    complete = ca is not None and cs is not None and ca >= 0 and cs >= 0
-    if complete:
-        inputs.update(coordination_cation_anion=ca, coordination_cation_solvent=cs)
-    elif ca is not None or cs is not None:
-        warnings.append("A predicted coordination is physically implausible; downstream prediction is withheld.")
-    results = {}
-    for key in form.models:
-        adapter = REGISTRY[key]
-        if complete:
-            results[key] = adapter.predict(inputs)
-        else:
-            results[key] = {**adapter.status(), "conductivity_mS_cm": None, "interval_mS_cm": None}
-    has_value = any(v["conductivity_mS_cm"] is not None for v in results.values())
-    partial = coordination.get("source") == "model" and not has_value
-    comparison = None
-    if len(results) == 2 and all(v["conductivity_mS_cm"] is not None for v in results.values()):
-        comparison = results["hgb_svr"]["conductivity_mS_cm"] - results["smited"]["conductivity_mS_cm"]
-    return JSONResponse(status_code=200 if has_value or partial else 503, content={
-        "status": "RESULT" if has_value else ("COORDINATION_ONLY" if partial else "MODEL_NOT_LOADED"),
-        "input_valid": True, "mode": form.coordination_mode, "formulation": form.model_dump(exclude={"models","coordination_mode"},exclude_none=True),
-        "coordination": coordination, "predictions": results, "comparison_mS_cm": comparison,
-        "domain_warnings": warnings,
+    release=cpu(request)
+    estimate=None
+    status=release.status("Viscosity")
+    if release.viscosity:
+        try:
+            estimate = release.viscosity(*formulation_args(form))
+        except Exception:
+            LOG.exception("Viscosity inference failed")
+            status["status"]="INFERENCE_UNAVAILABLE"
+    return JSONResponse(status_code=200 if estimate is not None else 503,
+        content={**status,"viscosity_mpa_s":estimate,"source":"model" if estimate is not None else None,
+                 "temperature_K":298,"domain":"Known OEDB identities and sampled molalities only."})
+
+
+class Formulation(Composition):
+    viscosity_mpa_s: Positive | None = None
+    coordination_mode: Literal["composition","automatic","manual","hierarchical"] = "automatic"
+    coordination_cation_anion: Positive | None = None
+    coordination_cation_solvent: Positive | None = None
+    temperature_K: Literal[298] = 298
+    models: list[Literal["hgb_svr","smited"]] = Field(default_factory=lambda:list(REGISTRY),min_length=1,max_length=2)
+
+
+@app.post("/api/predict")
+def predict(form: Formulation, request: Request):
+    if len(form.models)!=len(set(form.models)):
+        raise HTTPException(422,"Choose each model at most once.")
+    validate_domain(form)
+    ui_mode=form.coordination_mode
+    key={"composition":"A","manual":"C","automatic":"D","hierarchical":"G"}[ui_mode]
+    given=(form.coordination_cation_anion,form.coordination_cation_solvent)
+    if ui_mode in ("manual","automatic") and form.viscosity_mpa_s is None:
+        raise HTTPException(422,"Enter viscosity for this prediction mode.")
+    if ui_mode in ("composition","hierarchical") and form.viscosity_mpa_s is not None:
+        raise HTTPException(422,"Composition-only modes do not use supplied viscosity.")
+    if ui_mode=="manual" and None in given:
+        raise HTTPException(422,"Manual mode requires both positive coordination numbers.")
+    if ui_mode!="manual" and any(v is not None for v in given):
+        raise HTTPException(422,"Enter coordination values only in manual mode.")
+    release=cpu(request)
+    if key=="G" and key not in release.modes:
+        raise HTTPException(422,"The hierarchical model is not released.")
+    coordination={**dict.fromkeys(KEYS),"status":"NOT_REQUIRED","source":None}
+    if ui_mode in ("automatic","hierarchical"):
+        coordination=engine(request).predict(form)
+    if ui_mode=="manual":
+        coordination={**dict(zip(KEYS,given)),"model":None,"version":None,"status":"USER_SUPPLIED","source":"manual"}
+    v=form.viscosity_mpa_s
+    vp={"source":"manual" if v is not None else None,"viscosity_mpa_s":v}
+    ca,cs=(coordination[k] for k in KEYS)
+    warning=["Known single-salt and single-solvent OEDB formulations and sampled molalities at 298 K only."]
+    if "hgb_svr" in form.models:
+        model={**release.status("HGB-SVR"),"configuration":key,"conductivity_mS_cm":None,"interval_mS_cm":None}
+        if release.predict and key in release.modes and (key not in ("D","G") or coordination["source"]=="model"):
+            try:
+                predict_args=dict(viscosity_mpa_s=v,coordination=(ca,cs),coordination_predict=lambda *_:coordination)
+                value=release.predict(key,*formulation_args(form),**predict_args)
+                model["conductivity_mS_cm"]=value["conductivity_mS_cm"]
+                if key=="G":
+                    vp={"source":"model","viscosity_mpa_s":value["viscosity_mpa_s"]}
+            except Exception:
+                LOG.exception("Conductivity inference failed")
+                model["status"]="INFERENCE_UNAVAILABLE"
+        elif key in ("D","G") and release.predict:
+            model["status"]="COORDINATION_REQUIRED"
+    ranges=ds.physical_ranges()[form.solvent]
+    for col,value,title in (
+        ("viscosity_mpa_s",vp["viscosity_mpa_s"],"Viscosity"),
+        ("coordination_cation_anion",ca,"Cation–anion coordination"),
+        ("coordination_cation_solvent",cs,"Cation–solvent coordination"),
+    ):
+        low,high=ranges[col]
+        if value is not None and not low<=value<=high:
+            warning.append(f"{title} is outside the observed solvent range ({low:.4g}–{high:.4g}).")
+    results={}
+    for k in form.models:
+        results[k]=model if k=="hgb_svr" else {**REGISTRY[k].status(),"conductivity_mS_cm":None,"interval_mS_cm":None}
+    has_value=any(p["conductivity_mS_cm"] is not None for p in results.values())
+    partial=coordination["source"]=="model" and not has_value
+    return JSONResponse(status_code=200 if has_value or partial else 503,content={
+        "status":"RESULT" if has_value else ("COORDINATION_ONLY" if partial else "MODEL_NOT_LOADED"),
+        "input_valid":True,"mode":ui_mode,"formulation":form.model_dump(exclude={"models","coordination_mode"},exclude_none=True),
+        "coordination":coordination,"viscosity":vp,"predictions":results,"comparison_mS_cm":None,"domain_warnings":warning,
     })
 
 

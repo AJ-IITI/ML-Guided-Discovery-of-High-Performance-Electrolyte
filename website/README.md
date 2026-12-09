@@ -1,6 +1,6 @@
 # Electrolyte Atlas
 
-**Coordination V1:** follow the [private deployment and local setup guide](DEPLOYMENT.md) to load the verified pair. The public-data configuration below remains usable without any model artifacts.
+**Phase 3:** follow the [private deployment and local setup guide](DEPLOYMENT.md) for CPU HGB–SVR cases A/C/D, viscosity and Coordination V1. The public-data setup below can run without weights.
 
 A local research portal for electrolyte ionic conductivity at 298 K. Home introduces the dataset; Explore filters and charts actual OEDB simulation results; Predict validates a seven-input formulation; Models describes HGB-SVR and SMI-TED separately. The models are offline in Phase 1. No training, GPU, checkpoint, API key, external data service or JavaScript build is required.
 

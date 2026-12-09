@@ -5,9 +5,10 @@ from pathlib import Path
 from shutil import copy2, copytree, ignore_patterns
 
 from app.adapters.coordination import DIGESTS
+from app.adapters.phase3 import verify
 
 
-def build(bundle, output):
+def build(bundle, output, cpu_bundle=None):
     root = Path(__file__).resolve().parents[1]
     bundle, output = bundle.resolve(), output.resolve()
     if output.is_relative_to(root) or output.exists():
@@ -16,6 +17,7 @@ def build(bundle, output):
         source = bundle / filename
         if not source.is_file() or source.is_symlink() or sha256(source.read_bytes()).hexdigest() != expected:
             raise ValueError(f"Original Coordination V1 checksum mismatch: {filename}")
+    cpu_verified=verify(cpu_bundle) if cpu_bundle else None
     output.mkdir(mode=0o700, parents=True)
     site = output / "website"
     site.mkdir()
@@ -32,6 +34,13 @@ def build(bundle, output):
         copy2(bundle / filename, private / filename)
     docker = (root / "website/Dockerfile").read_text(encoding="utf-8")
     docker = docker.replace("USER 10001", "COPY private-coordination /srv/private-coordination\nENV COORDINATION_BUNDLE=/srv/private-coordination\nUSER 10001")
+    if cpu_verified:
+        source, manifest=cpu_verified
+        deploy=output/"private-cpu"
+        deploy.mkdir()
+        for name in ["manifest.json", *manifest["sha256"]]:
+            copy2(source/name,deploy/name)
+        docker=docker.replace("USER 10001", "COPY private-cpu /srv/private-cpu\nENV ATLAS_CPU_BUNDLE=/srv/private-cpu\nUSER 10001")
     (site / "Dockerfile").write_text(docker, encoding="utf-8")
     copy2(root / "railway.toml", output / "railway.toml")
     return output
@@ -41,5 +50,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--cpu-bundle", type=Path)
     args = parser.parse_args()
-    print(build(args.bundle, args.output))
+    print(build(args.bundle, args.output, args.cpu_bundle))

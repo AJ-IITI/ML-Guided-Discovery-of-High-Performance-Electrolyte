@@ -88,7 +88,7 @@ class Portal(unittest.TestCase):
                 for t, a in d.tags
                 if t in ("input", "select") and "required" in a
             },
-            set(self.form) - {"coordination_cation_anion", "coordination_cation_solvent"},
+            set(self.form) - {"coordination_cation_anion", "coordination_cation_solvent", "viscosity_mpa_s"},
         )
 
     def test_health_and_schema_with_unloaded_models(self):
