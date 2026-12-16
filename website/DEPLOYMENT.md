@@ -14,7 +14,7 @@ Use the existing [Electrolyte Atlas project](https://vercel.com/che240008004-894
      --output NEW_PRIVATE_OUTPUT_DIRECTORY
    ```
 
-2. Set `ATLAS_PREVIEW_USER` and `ATLAS_PREVIEW_PASSWORD` as protected environment variables in the existing project. Verify that Deployment Protection is enabled and source visibility is private. Link the CLI from the generated directory to the existing project and run `vercel deploy` for a staging deployment. All assets and weights are packaged within the function; the upload directory should remain private.
+2. Set `ATLAS_PREVIEW_USER` and `ATLAS_PREVIEW_PASSWORD` as protected environment variables in the existing project. Verify that Deployment Protection is enabled and source visibility is private. Link the CLI from the generated directory to the existing project and run `vercel deploy` for a staging deployment. The two large tree ensembles are split for transport and reassembled in temporary storage before the original checksum checks and model loading. The function holds the app assets and the private weights. Keep the upload directory private.
 3. Check `/healthz` and the API using the configured credentials, then deploy the verified source as production with `vercel deploy --prod`. The frontend and backend share the production domain listed in the Vercel project. `/api/models/status` should report HGB–SVR, viscosity and coordination as loaded, with SMI-TED unavailable.
 4. To roll back, restore the last healthy production deployment in the Vercel project. Keep the tested Git SHA and original private bundles so the release can be rebuilt. The Vercel upload combines Git source with private weights, so deployments are explicit until a private artifact store or protected CI build environment is connected.
 

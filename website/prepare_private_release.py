@@ -41,6 +41,16 @@ def build(bundle, output, cpu_bundle=None, platform="railway"):
         for name in ["manifest.json", *manifest["sha256"]]:
             copy2(source/name,deploy/name)
     if platform == "vercel":
+        # Keep individual uploads below the connector's limit after base64 encoding.
+        part_size = 9 * 1024 * 1024
+        for name in ("ca.joblib", "cs.joblib"):
+            model = private / name
+            if model.stat().st_size <= part_size:
+                continue
+            with model.open("rb") as source:
+                for index, part in enumerate(iter(lambda: source.read(part_size), b"")):
+                    (private / f"{name}.part{index:02d}").write_bytes(part)
+            model.unlink()
         for path in (root / "website" / "deploy" / "vercel").iterdir():
             if path.is_file():
                 copy2(path, output / path.name)

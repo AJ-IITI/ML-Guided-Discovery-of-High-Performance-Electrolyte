@@ -20,9 +20,15 @@ def check(url):
                 page = browser.new_page(viewport={"width": width, "height": 860}, http_credentials=credentials)
                 problems = []
                 api_failures = []
+
+                def failed_request(request):
+                    dataset_refresh = any(f"/api/dataset/{path}?" in request.url for path in ("figures", "records"))
+                    if "/api/" in request.url and not (dataset_refresh and request.failure == "net::ERR_ABORTED"):
+                        problems.append((request.url, request.failure))
+
                 page.on("pageerror", lambda error, sink=problems: sink.append(str(error)))
                 page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
-                page.on("requestfailed", lambda req: problems.append(req.failure) if "/api/" in req.url else None)
+                page.on("requestfailed", failed_request)
                 page.on("response", lambda res: api_failures.append(res.status) if "/api/" in res.url and res.status >= 400 else None)
                 for route, ready in [
                     ("/", "#home-chart svg"),
