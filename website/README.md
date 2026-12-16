@@ -4,7 +4,7 @@ A FastAPI research portal for predicting electrolyte properties at 298 K and exp
 
 ## Deployment
 
-The configured [Vercel project](https://vercel.com/che240008004-8947/electrolyte-atlas-iiti) is the target for a single-service FastAPI release. [DEPLOYMENT.md](DEPLOYMENT.md) covers private artifact packaging, environment variables, Railway fallback, verification and rollback. Use the production domain shown on that project after a verified deployment. Its API lives under `/api` on the same domain.
+[Electrolyte Atlas](https://electrolyte-atlas-iiti.vercel.app) runs on Vercel. The frontend and [API documentation](https://electrolyte-atlas-iiti.vercel.app/docs) share that domain and use the Atlas preview credentials. [DEPLOYMENT.md](DEPLOYMENT.md) covers private artifact packaging, environment variables, redeployment, verification and rollback.
 
 ## Run locally
 
