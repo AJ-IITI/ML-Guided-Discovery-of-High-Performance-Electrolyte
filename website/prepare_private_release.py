@@ -41,6 +41,12 @@ def build(bundle, output, cpu_bundle=None, platform="railway"):
         for name in ["manifest.json", *manifest["sha256"]]:
             copy2(source/name,deploy/name)
     if platform == "vercel":
+        requirements = (site / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        requirements += [
+            line for line in (site / "requirements-coordination.txt").read_text(encoding="utf-8").splitlines()
+            if not line.startswith("-r ")
+        ]
+        (output / "requirements.txt").write_text("\n".join(requirements) + "\n", encoding="utf-8")
         # Keep individual uploads below the connector's limit after base64 encoding.
         part_size = 9 * 1024 * 1024
         for name in ("ca.joblib", "cs.joblib"):
