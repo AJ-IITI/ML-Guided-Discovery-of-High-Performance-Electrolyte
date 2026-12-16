@@ -1,35 +1,50 @@
-# Atlas Phase 3: protected CPU release
+# Protected Electrolyte Atlas CPU deployment
 
-GitHub contains only application code and the public OEDB snapshot. Keep the two private model directories from the research package outside the repository and outside static web paths. The public instance remains functional as a data explorer without either bundle. Atlas does not deploy SMI-TED or display uncalibrated intervals.
+GitHub is the source for `website-mvp`, the public OEDB snapshot and the release builder. The approved private model directories belong outside the Git checkout and outside the web server's static directory. The data retains its OEDB attribution. Put private weights only in an access-controlled deployment on an approved hosting account.
+
+## Vercel
+
+Use the existing [Electrolyte Atlas project](https://vercel.com/che240008004-8947/electrolyte-atlas-iiti). The Vercel release runs the existing HTML, CSS and JavaScript alongside the FastAPI inference API. The original bundles occupy about 38 MB combined. The deployment uses Python 3.12, NumPy 2.3.5, SciPy 1.17.0, scikit-learn 1.8.0, joblib 1.5.3 and threadpoolctl 3.6.0. The descriptor tables are already exported, so RDKit is unnecessary for serving this release. Use one worker or keep the numerical thread limits at one.
+
+1. Check out the tested `website-mvp` commit and prepare a new private directory from the repository root.
+
+   ```bash
+   python website/prepare_private_release.py --platform vercel \
+     --bundle PATH_TO_COORDINATION_BUNDLE --cpu-bundle PATH_TO_CPU_RELEASE \
+     --output NEW_PRIVATE_OUTPUT_DIRECTORY
+   ```
+
+2. Set `ATLAS_PREVIEW_USER` and `ATLAS_PREVIEW_PASSWORD` as protected environment variables in the existing project. Verify that Deployment Protection is enabled and source visibility is private. Link the CLI from the generated directory to the existing project and run `vercel deploy` for a staging deployment. All assets and weights are packaged within the function; the upload directory should remain private.
+3. Check `/healthz` and the API using the configured credentials, then deploy the verified source as production with `vercel deploy --prod`. The frontend and backend share the production domain listed in the Vercel project. `/api/models/status` should report HGB–SVR, viscosity and coordination as loaded, with SMI-TED unavailable.
+4. To roll back, restore the last healthy production deployment in the Vercel project. Keep the tested Git SHA and original private bundles so the release can be rebuilt. The Vercel upload combines Git source with private weights, so deployments are explicit until a private artifact store or protected CI build environment is connected.
+
+The deployment entry point sets `COORDINATION_BUNDLE`, `ATLAS_CPU_BUNDLE` and `ATLAS_REQUIRE_MODELS=1`. `ATLAS_REQUIRE_MODELS=1` makes readiness depend on both CPU bundles and the preview credentials. `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and `LOKY_MAX_CPU_COUNT` default to one in the Vercel release. `OEDB_DATA_PATH` is an optional dataset path override. The public health response contains only a readiness flag. Keep secrets in the hosting dashboard or in the local process environment.
+
+## Railway fallback
+
+A single Docker service can serve the same site and API if the Vercel Python package or runtime proves unsuitable. Check the [Railway plan and usage allowance](https://docs.railway.com/pricing/plans) before provisioning the service. The existing Railway workspace was on a trial when last checked. Hobby starts at USD 5/month with USD 5 of included usage and requires explicit approval if needed. Vercel Hobby has included usage for eligible projects. Confirm the applicable plan and available quota before deployment. [Vercel limits](https://vercel.com/docs/limits)
+
+1. Run the same builder with `--platform railway`. It copies the original verified files into the private Docker build context and includes `railway.toml` with `/healthz` as the deployment check.
+2. Configure the two preview credential variables on one Railway service. From the generated directory run `railway up --project PROJECT_ID --environment ENVIRONMENT_ID --service SERVICE_ID --detach`. Attach the Railway HTTPS domain after the deployment is healthy. Use the same domain for the website and API.
+3. Verify authentication, model availability and prediction parity. Roll back to the previous healthy Railway deployment if needed. Use the Git release SHA and the same verified bundles when rebuilding.
 
 ## Run locally on Windows
 
-From `website/`, using Python 3.12:
+From `website/`, use Python 3.12.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-coordination.txt
-$env:COORDINATION_BUNDLE = 'C:\absolute\path\to\coordination_bundle'
-$env:ATLAS_CPU_BUNDLE = 'C:\absolute\path\to\release'
+$env:COORDINATION_BUNDLE = 'C:\absolute\path\to\coordination\bundle'
+$env:ATLAS_CPU_BUNDLE = 'C:\absolute\path\to\phase3\release'
 $env:ATLAS_PREVIEW_USER = 'atlas'
 $env:ATLAS_PREVIEW_PASSWORD = Read-Host 'Choose a private preview password'
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Navigate to http://127.0.0.1:8000/ and log in with the preview credentials. Use **Predict → Composition only** for case A, **Viscosity + automatic coordination** for D, or **Advanced** for C. The independent viscosity and coordination buttons use only the four composition fields. All values are limited to the observed OEDB formulation grid at 298 K. These estimates describe MD-derived labels.
+## Release verification and scope
 
-At startup each worker checks pinned SHA-256 digests and version pins before importing or deserializing any private models. Keep the directories read-only for the service. The new CPU release was refitted from Notebook 11's verified regression procedure; it does not contain historical cluster serialization. A failed bundle load leaves the affected endpoint unavailable.
-
-## Prepare a private Railway service
-
-1. In the Railway workspace billing view, verify the **Free** tier before creating a deployment. [Free plan terms](https://docs.railway.com/pricing/free-plan) list a monthly included allowance and suspension after it is exhausted, plus a 0.5 GB RAM limit. The connected workspace listing does not reveal the account's current plan. Do not create a paid plan without authorization.
-2. From the repo root, generate a new private upload directory outside Git:
-   `python website/prepare_private_release.py --bundle PATH_TO_COORDINATION_BUNDLE --cpu-bundle PATH_TO_CPU_RELEASE --output PRIVATE_OUTPUT_DIRECTORY`.
-   The builder verifies both bundles and creates a minimal context with two private model directories.
-3. Set `ATLAS_PREVIEW_USER` and a randomly generated `ATLAS_PREVIEW_PASSWORD` as protected variables on one service. Upload the generated directory from inside it using `railway up --project PROJECT_ID --environment ENVIRONMENT_ID --service SERVICE_ID --detach -m "Atlas Phase 3 CPU"`. Do not push this model-containing context or image to a public registry. No volume, database, extra service or custom domain is required.
-4. Wait for deployed status SUCCESS, attach provider HTTPS, and verify public `/healthz` = 200; unauthenticated `/api/models/status` = 401; authenticated status lists coordination, viscosity and HGB-SVR loaded, SMI-TED unavailable. Compare `POST /api/viscosity`, `/api/coordination` and `/api/predict` to the local loopback JSON included with the research package. Check the 298 K/known-grid restriction, manual mode, invalid chemistry and invalid molality.
-5. If Free is unavailable, the simplest fallback is the same one-service deployment on Hobby, with a user-approved spend cap and sleeping enabled. See [current rates and pricing](https://docs.railway.com/pricing/plans#resource-usage-pricing). Illustration: at 0.35 GB average RAM, 0.05 average vCPU and 1 GB monthly egress for a full month, metered usage is about USD 4.55; Hobby's subscription floor is USD 5/month with USD 5 included. This is an assumption-based estimate, not a quote. Unconfirmed plan, charges or policy prevents deployment; add no extra services.
-
-## Test
-
-Install `requirements-dev.txt` and `requirements-coordination.txt` in the same environment. Set `TEST_CPU_BUNDLE` and `TEST_COORDINATION_BUNDLE` to the approved private directories and run `python -m unittest discover -s tests -v` from `website/`. This tests actual standalone/API agreement for A, C, D and viscosity, independent Coordination V1 agreement, startup load count, malformed identifiers and molality, integrity failures, authentication and absence of SMI-TED/interval outputs. The public-data mode also has independent tests.
+- `/healthz` should return 200. `/api/models/status` should return 401 without Atlas credentials and list the three loaded CPU capabilities when authenticated. Requests for the model files should return 404.
+- Verify 0.5, 0.75, 1.0, 1.23, 2.65, 3.87 and 4.0 mol/kg, with and without supplied viscosity. Check the same formulation and case against local inference using the original CPU releases. Values of 0.25 and 5.0 should return the extrapolation applicability error. Zero, negatives, invalid text and nonfinite values should return input validation errors.
+- Check all four website views and the form on mobile and desktop. Verify dataset plots and CSV export. The browser regression command and model-bundle test environment are in [README.md](README.md#verification).
+- The fitted models cover known single-salt, single-solvent OEDB chemistries at 298 K. Accuracy at intermediate molalities has no independent validation. The current release disables extrapolation. It does not include case G, SMI-TED or calibrated prediction intervals.

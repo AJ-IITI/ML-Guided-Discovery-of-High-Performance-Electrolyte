@@ -55,7 +55,7 @@ class Coordination(TestCase):
                 for k in KEYS:
                     self.assertAlmostEqual(body[k], expected[k], places=12)
                 self.assertFalse(body["domain"]["unseen_solvents_validated"])
-            for update in [{"cation":"Mg"}, {"anion":"bad"}, {"solvent":"bad"}, {"concentration_mol_kg":.75}, {"viscosity_mpa_s":1.1}]:
+            for update in [{"cation":"Mg"}, {"anion":"bad"}, {"solvent":"bad"}, {"concentration_mol_kg":.25}, {"viscosity_mpa_s":1.1}]:
                 self.assertEqual(client.post("/api/coordination",json=EXAMPLE|update,auth=AUTH).status_code,422)
             r = client.post("/api/predict", json=EXAMPLE|{"viscosity_mpa_s":1.2}, auth=AUTH)
             self.assertEqual(r.status_code,200)
@@ -77,7 +77,7 @@ class Coordination(TestCase):
                 if name != "cs.joblib":
                     copyfile(bundle/name,p/name)
             (p/"cs.joblib").write_bytes(b"corrupted")
-            with self.config(temp), patch("app.adapters.coordination.util.spec_from_file_location") as importer, TestClient(app) as client:
+            with self.config(temp), patch("app.adapters.coordination.load_inference") as importer, TestClient(app) as client:
                 r=client.post("/api/coordination",json=EXAMPLE,auth=AUTH)
                 self.assertEqual(r.json()["status"],"MODEL_UNAVAILABLE")
                 importer.assert_not_called()

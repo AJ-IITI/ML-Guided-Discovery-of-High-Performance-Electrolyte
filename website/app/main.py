@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import csv
 import io
+import os
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -18,6 +19,18 @@ from .access import protect
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
+MOLALITY_RANGE = (0.5, 4.0)
+EXTRAPOLATION_ERROR = (
+    "This concentration is outside the model's training range of 0.5–4.0 mol/kg. "
+    "Predictions at this concentration involve extrapolation and have not been validated. "
+    "The current CPU release only serves predictions inside the training range."
+)
+APPLICABILITY = (
+    "Known single-salt and single-solvent OEDB formulations at 298 K. "
+    "Intermediate molalities use the entered value, with no independent accuracy validation."
+)
+
+
 @asynccontextmanager
 async def lifespan(service: FastAPI):
     service.state.coordination = CoordinationPredictor.startup()
@@ -33,15 +46,20 @@ app = FastAPI(
     lifespan=lifespan,
     title="Electrolyte Atlas",
     version="3.0",
-    description="OEDB data and CPU property prediction on the sampled formulation grid.",
+    description="OEDB data and CPU property prediction at continuous molalities of 0.5–4.0 mol/kg.",
 )
 app.middleware("http")(protect)
 
 
 @app.get("/healthz")
-def liveness():
+def liveness(request: Request):
     # No private model status or identifiers in the public readiness probe.
     ds.dataset()
+    if os.environ.get("ATLAS_REQUIRE_MODELS") == "1":
+        release = cpu(request)
+        auth_configured = bool(os.environ.get("ATLAS_PREVIEW_USER") and os.environ.get("ATLAS_PREVIEW_PASSWORD"))
+        if not (release.viscosity and release.predict and engine(request).fn and auth_configured):
+            return JSONResponse({"status": "unavailable"}, status_code=503)
     return {"status": "ok"}
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -158,8 +176,10 @@ def engine(request: Request):
 
 
 def validate_domain(form: Composition):
-    if (form.cation, form.anion, form.solvent, form.concentration_mol_kg) not in ds.domain():
-        raise HTTPException(422, "Choose a cation, anion, solvent and molality combination present in this OEDB snapshot.")
+    if not MOLALITY_RANGE[0] <= form.concentration_mol_kg <= MOLALITY_RANGE[1]:
+        raise HTTPException(422, EXTRAPOLATION_ERROR)
+    if (form.cation, form.anion, form.solvent) not in ds.systems():
+        raise HTTPException(422, "Choose a cation, anion and solvent combination present in the OEDB snapshot.")
 
 
 @app.post("/api/coordination")
@@ -172,10 +192,12 @@ def coordination(form: Composition, request: Request):
         "single_salt": True,
         "single_solvent": True,
         "observed_molalities_mol_kg": ds.summary()["choices"]["concentration_mol_kg"],
+        "training_molality_range_mol_kg": MOLALITY_RANGE,
+        "intermediate_molalities_independently_validated": False,
         "unseen_solvents_validated": False,
     }
     return JSONResponse(status_code=200 if values["source"] == "model" else 503,
-                        content={**values, "domain": domain})
+                        content={**values, "domain": domain, "formulation": form.model_dump()})
 
 
 def cpu(request: Request):
@@ -200,7 +222,7 @@ def viscosity(form: Composition, request: Request):
             status["status"]="INFERENCE_UNAVAILABLE"
     return JSONResponse(status_code=200 if estimate is not None else 503,
         content={**status,"viscosity_mpa_s":estimate,"source":"model" if estimate is not None else None,
-                 "temperature_K":298,"domain":"Known OEDB identities and sampled molalities only."})
+                 "temperature_K":298,"domain":APPLICABILITY,"formulation":form.model_dump()})
 
 
 class Formulation(Composition):
@@ -239,7 +261,7 @@ def predict(form: Formulation, request: Request):
     v=form.viscosity_mpa_s
     vp={"source":"manual" if v is not None else None,"viscosity_mpa_s":v}
     ca,cs=(coordination[k] for k in KEYS)
-    warning=["Known single-salt and single-solvent OEDB formulations and sampled molalities at 298 K only."]
+    warning=[APPLICABILITY]
     if "hgb_svr" in form.models:
         model={**release.status("HGB-SVR"),"configuration":key,"conductivity_mS_cm":None,"interval_mS_cm":None}
         if release.predict and key in release.modes and (key not in ("D","G") or coordination["source"]=="model"):

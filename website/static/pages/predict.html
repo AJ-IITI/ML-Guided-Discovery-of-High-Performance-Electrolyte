@@ -11,7 +11,11 @@
       <label>Cation<select name="cation" required></select></label>
       <label>Anion<select name="anion" required></select></label>
       <label>Solvent<select name="solvent" required></select></label>
-      <label>Molality (mol/kg)<select name="concentration_mol_kg" required></select></label>
+      <div>
+        <label>Molality (mol/kg of solvent)<input name="concentration_mol_kg" type="number" step="any" min="0" inputmode="decimal" value="1.0" aria-describedby="molality-range molality-warning" required></label>
+        <p id="molality-range" class="hint">Training concentration range: 0.5–4.0 mol/kg.</p>
+        <p id="molality-warning" class="message bad" aria-live="polite" hidden></p>
+      </div>
     </div>
   </fieldset>
   <fieldset><legend>Physical inputs</legend>
@@ -30,11 +34,12 @@
   <p class="message" id="form-result" role="status"></p>
 </form>
 <section class="output-panel"><div class="overline">Results</div>
-<h2>Coordination</h2><p class="hint" id="coord-source">Dimensionless average counts. Run the form to see their source.</p>
-<dl class="property-result"><dt>Cation–anion</dt><dd id="coord-anion">—</dd><dt>Cation–solvent</dt><dd id="coord-solvent">—</dd></dl>
+<h2>Coordination</h2><p class="hint">Dimensionless coordination numbers derived from OEDB radial distribution functions (RDFs).</p>
+<dl class="property-result"><dt id="coord-anion-label">Predicted cation–anion coordination number (OEDB definition)</dt><dd id="coord-anion">—</dd><dt id="coord-solvent-label">Predicted cation–solvent coordination number (OEDB definition)</dt><dd id="coord-solvent">—</dd></dl>
+<p class="hint" id="coord-source"></p>
 <p>Viscosity: <strong id="viscosity-result">—</strong> <span id="viscosity-source"></span></p>
 <h2>Conductivity</h2><div id="model-panels"></div>
 <div class="compare"><strong>Difference (HGB-SVR minus SMI-TED)</strong><p id="comparison">Requires both conductivity predictions.</p>
 <strong>Prediction interval</strong><p id="interval">Prediction interval not calibrated.</p>
-<strong>Applicability</strong><p id="domain">Single solvent, single salt, sampled molality and 298 K only.</p></div>
+<strong>Applicability</strong><p id="domain">Known OEDB formulations at 298 K. Accuracy at intermediate molalities has no independent validation.</p></div>
 <a class="textlink" href="/models">Model methods and availability</a></section></div>

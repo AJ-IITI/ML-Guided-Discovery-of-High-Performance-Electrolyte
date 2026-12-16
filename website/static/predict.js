@@ -3,9 +3,11 @@ import { byId as $, choices, get, error, toolStatus, chemicalLabel } from "./ui.
 export async function predict(s) {
   const f=$("prediction-form"), fields=f.elements, msg=$("form-result");
   const cn=["coordination_cation_anion","coordination_cation_solvent"];
-  const base=["cation","anion","solvent","concentration_mol_kg","viscosity_mpa_s"];
-  for (const key of base.slice(0,4)) {
-    choices(fields[key],s.choices[key],"Select "+(key==="concentration_mol_kg"?"molality":key),v=>key==="solvent"?s.solvent_names[v]+" ("+v+")":chemicalLabel(key,v));
+  const identities=["cation","anion","solvent"];
+  const composition=[...identities,"concentration_mol_kg"];
+  const applicability=$("domain").textContent;
+  for (const key of identities) {
+    choices(fields[key],s.choices[key],"Select "+key,v=>key==="solvent"?s.solvent_names[v]+" ("+v+")":chemicalLabel(key,v));
   }
   const state=await get("/api/models/status");
   if(state.models.hgb_svr.configurations?.includes("G")){
@@ -13,6 +15,12 @@ export async function predict(s) {
   }
   let generation=0;
   const fmt=v=>v==null?"—":String(Number(v.toPrecision(5)));
+  const renderCoordination=(anion,solvent,source)=>{
+    for(const [kind,value] of [["anion",anion],["solvent",solvent]]){
+      $("coord-"+kind).textContent=fmt(value);
+      $("coord-"+kind+"-label").textContent=(source==="manual"?"Supplied":"Predicted")+" cation–"+kind+" coordination number (OEDB definition)";
+    }
+  };
   const renderViscosity=(v,source)=>{
     $("viscosity-result").textContent=v==null?"—":fmt(v)+" mPa·s";
     $("viscosity-source").textContent=source==="manual"?"(supplied)":source==="model"?"(ML estimate)":"";
@@ -28,9 +36,9 @@ export async function predict(s) {
     }
   }
   function reset(){
-    generation++;msg.textContent="";$("coord-anion").textContent=$("coord-solvent").textContent="—";
+    generation++;msg.textContent="";renderCoordination(null,null);
     $("coord-source").textContent=fields.coordination_mode.value==="manual"?"Manual values will be labelled as supplied.":(state.coordination.loaded?"Model available · "+state.coordination.version:"Coordination model not loaded on this instance.");
-    $("domain").textContent="Single solvent, single salt, sampled molality and 298 K only.";
+    $("domain").textContent=applicability;
     $("comparison").textContent="Requires both conductivity predictions.";
     $("interval").textContent="Prediction interval not calibrated.";renderViscosity(null);panels(state.models);
   }
@@ -45,7 +53,16 @@ export async function predict(s) {
     $("mode-help").textContent=manual?"Supply both positive, dimensionless coordination numbers. Fractional values are allowed.":usesViscosity?"Viscosity is supplied; coordination is estimated from composition.":"Use the four composition inputs. Property estimates are available as separate actions.";
     reset();
   }
-  function validate(){const el=fields.viscosity_mpa_s;el.setCustomValidity(el.value&&!(el.valueAsNumber>0)?"Enter a viscosity greater than zero.":"");}
+  function validate(){
+    const viscosity=fields.viscosity_mpa_s;
+    viscosity.setCustomValidity(viscosity.value&&!(viscosity.valueAsNumber>0)?"Enter a viscosity greater than zero.":"");
+    const molality=fields.concentration_mol_kg, value=molality.valueAsNumber;
+    const positive=Number.isFinite(value)&&value>0;
+    molality.setCustomValidity(molality.value&&!positive?"Enter a finite molality greater than zero.":"");
+    const warning=$("molality-warning");
+    warning.hidden=!(positive&&(value<0.5||value>4.0));
+    warning.textContent=warning.hidden?"":"This concentration is outside the model’s training range of 0.5–4.0 mol/kg. Extrapolation has not been validated and is unavailable for the current CPU release.";
+  }
   f.addEventListener("input",()=>{reset();validate();});
   fields.coordination_mode.addEventListener("change",mode);mode();
   $("example").onclick=async()=>{
@@ -53,15 +70,16 @@ export async function predict(s) {
     try{
       const d=await get("/api/dataset/records?availability=reported&limit=1");if(seq!==generation)return;
       const r=d.records[0],manual=fields.coordination_mode.value==="manual";
-      for(const key of [...base,...(manual?cn:[])])fields[key].value=r[key];
+      for(const key of [...composition,"viscosity_mpa_s",...(manual?cn:[])])fields[key].value=r[key];
       reset();validate();msg.className="message";msg.textContent="Inputs copied from OEDB record "+r.id+". "+(manual?"Manual coordination values are from MD.":"No coordination or conductivity values were copied.");
     }catch(e){error(e);}
   };
   async function estimate(property,button){
-    for (const k of base.slice(0,4)) if(!fields[k].reportValidity()) return;
+    validate();
+    for (const k of composition) if(!fields[k].reportValidity()) return;
     const seq=++generation;
-    const body=Object.fromEntries(base.slice(0,4).map(k=>[k,fields[k].value]));
-    body.concentration_mol_kg=Number(body.concentration_mol_kg);
+    const body=Object.fromEntries(identities.map(k=>[k,fields[k].value]));
+    body.concentration_mol_kg=fields.concentration_mol_kg.valueAsNumber;
     button.disabled=true;msg.className="message";msg.textContent="Estimating "+property+"…";
     try {
       const res=await fetch("/api/"+property,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -70,8 +88,7 @@ export async function predict(s) {
       if(!res.ok)throw new Error(typeof out.detail==="string"?out.detail:"The "+property+" model is unavailable.");
       if(property==="viscosity")renderViscosity(out.viscosity_mpa_s,out.source);
       else{
-        $("coord-anion").textContent=fmt(out.cation_anion_coordination);
-        $("coord-solvent").textContent=fmt(out.cation_solvent_coordination);
+        renderCoordination(out.cation_anion_coordination,out.cation_solvent_coordination,out.source);
         $("coord-source").textContent="Source: composition-based ML estimate · "+out.version;
       }
       msg.textContent="Independent "+property+" estimate from composition.";
@@ -85,7 +102,7 @@ export async function predict(s) {
   f.onsubmit=async e=>{
     e.preventDefault();validate();if(!f.reportValidity())return;
     const seq=++generation,body=Object.fromEntries(new FormData(f)),button=f.querySelector("[type=submit]");
-    for(const key of [base[3],base[4],...cn])if(key in body)body[key]=Number(body[key]);
+    for(const key of ["concentration_mol_kg","viscosity_mpa_s",...cn])if(key in body)body[key]=fields[key].valueAsNumber;
     button.disabled=true;msg.textContent="Evaluating…";msg.className="message";
     try {
       const res=await fetch("/api/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -94,7 +111,7 @@ export async function predict(s) {
       if(!out.input_valid)throw new Error("Prediction service unavailable.");
       const c=out.coordination;
       renderViscosity(out.viscosity.viscosity_mpa_s,out.viscosity.source);
-      $("coord-anion").textContent=fmt(c.cation_anion_coordination);$("coord-solvent").textContent=fmt(c.cation_solvent_coordination);
+      renderCoordination(c.cation_anion_coordination,c.cation_solvent_coordination,c.source);
       $("coord-source").textContent=c.source==="manual"?"Source: supplied values; these are not model predictions.":c.source==="model"?"Source: composition-based ML prediction · "+c.version:c.status==="NOT_REQUIRED"?"Not used in direct composition mode.":"Coordination prediction unavailable.";
       panels(out.predictions);$("domain").textContent=out.domain_warnings.join(" ");
       $("comparison").textContent=out.comparison_mS_cm==null?"Requires both conductivity predictions.":fmt(out.comparison_mS_cm)+" mS/cm";

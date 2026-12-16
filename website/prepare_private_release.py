@@ -1,4 +1,4 @@
-"""Package the site and pinned model into a private Railway CLI upload context."""
+"""Package the site and pinned models for a private deployment upload."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -8,7 +8,7 @@ from app.adapters.coordination import DIGESTS
 from app.adapters.phase3 import verify
 
 
-def build(bundle, output, cpu_bundle=None):
+def build(bundle, output, cpu_bundle=None, platform="railway"):
     root = Path(__file__).resolve().parents[1]
     bundle, output = bundle.resolve(), output.resolve()
     if output.is_relative_to(root) or output.exists():
@@ -18,6 +18,8 @@ def build(bundle, output, cpu_bundle=None):
         if not source.is_file() or source.is_symlink() or sha256(source.read_bytes()).hexdigest() != expected:
             raise ValueError(f"Original Coordination V1 checksum mismatch: {filename}")
     cpu_verified=verify(cpu_bundle) if cpu_bundle else None
+    if platform == "vercel" and not cpu_verified:
+        raise ValueError("A full Vercel release requires both CPU bundles")
     output.mkdir(mode=0o700, parents=True)
     site = output / "website"
     site.mkdir()
@@ -32,17 +34,23 @@ def build(bundle, output, cpu_bundle=None):
     private.mkdir()
     for filename in DIGESTS:
         copy2(bundle / filename, private / filename)
-    docker = (root / "website/Dockerfile").read_text(encoding="utf-8")
-    docker = docker.replace("USER 10001", "COPY private-coordination /srv/private-coordination\nENV COORDINATION_BUNDLE=/srv/private-coordination\nUSER 10001")
     if cpu_verified:
         source, manifest=cpu_verified
         deploy=output/"private-cpu"
         deploy.mkdir()
         for name in ["manifest.json", *manifest["sha256"]]:
             copy2(source/name,deploy/name)
-        docker=docker.replace("USER 10001", "COPY private-cpu /srv/private-cpu\nENV ATLAS_CPU_BUNDLE=/srv/private-cpu\nUSER 10001")
-    (site / "Dockerfile").write_text(docker, encoding="utf-8")
-    copy2(root / "railway.toml", output / "railway.toml")
+    if platform == "vercel":
+        for path in (root / "website" / "deploy" / "vercel").iterdir():
+            if path.is_file():
+                copy2(path, output / path.name)
+    else:
+        docker = (root / "website/Dockerfile").read_text(encoding="utf-8")
+        docker = docker.replace("USER 10001", "COPY private-coordination /srv/private-coordination\nENV COORDINATION_BUNDLE=/srv/private-coordination\nUSER 10001")
+        if cpu_verified:
+            docker = docker.replace("USER 10001", "COPY private-cpu /srv/private-cpu\nENV ATLAS_CPU_BUNDLE=/srv/private-cpu ATLAS_REQUIRE_MODELS=1\nUSER 10001")
+        (site / "Dockerfile").write_text(docker, encoding="utf-8")
+        copy2(root / "railway.toml", output / "railway.toml")
     return output
 
 
@@ -51,5 +59,6 @@ if __name__ == "__main__":
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cpu-bundle", type=Path)
+    parser.add_argument("--platform", choices=["railway", "vercel"], default="railway")
     args = parser.parse_args()
-    print(build(args.bundle, args.output, args.cpu_bundle))
+    print(build(args.bundle, args.output, args.cpu_bundle, args.platform))

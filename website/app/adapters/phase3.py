@@ -1,12 +1,15 @@
-"""Verify the private CPU release before executing any of its code."""
+"""Verify and serve the pinned Phase 3 CPU release."""
 from dataclasses import dataclass
 from hashlib import sha256
-from importlib import metadata, util
+from importlib import metadata
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import sys
+
+from .features import composition_features, physical_features
 
 LOG = logging.getLogger(__name__)
 MANIFEST_SHA = "062b32acc151eec78b51c2bcb5faacf3444fa4c2d213a7b76838cf89e518ba30"
@@ -25,6 +28,55 @@ def verify(directory):
         if Path(name).name != name or p.is_symlink() or sha256(p.read_bytes()).hexdigest() != digest:
             raise ValueError("CPU artifact integrity failure")
     return folder, data
+
+
+def load_inference(folder, manifest):
+    import joblib
+    import numpy as np
+
+    from .coordination import KEYS
+
+    mapping = json.loads((folder / "mapping.json").read_text(encoding="utf-8"))
+    predictors = {
+        mode: joblib.load(folder / f"conductivity_{mode}.joblib")
+        for mode in manifest["conductivity_modes"]
+    }
+    viscosity = joblib.load(folder / "viscosity.joblib")
+
+    def infer_viscosity(cation, anion, solvent, molality):
+        x = composition_features(mapping, cation, anion, solvent, molality)
+        value = float(10 ** viscosity.predict(x)[0])
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("Invalid viscosity result")
+        return value
+
+    def raw(z):
+        return np.maximum(10.0 ** np.clip(z, -12, 12) - 1e-6, 0.0)
+
+    def predict(mode, cation, anion, solvent, molality, *, viscosity_mpa_s=None,
+                coordination=None, coordination_predict=None):
+        x = composition_features(mapping, cation, anion, solvent, molality)
+        if mode in ("D", "G"):
+            if coordination_predict is None:
+                raise ValueError("Coordination V1 required")
+            result = coordination_predict(cation, anion, solvent, molality)
+            coordination = tuple(result[key] for key in KEYS)
+        if mode == "G":
+            viscosity_mpa_s = infer_viscosity(cation, anion, solvent, molality)
+        offset = 0.0
+        if mode in ("C", "D", "G"):
+            row, offset = physical_features(molality, viscosity_mpa_s, coordination)
+            x = np.column_stack((x, [row]))
+        hgb, svr = predictors[mode]
+        hgb_log = np.log10(raw(hgb.predict(x) + offset) + 1e-6)
+        svr_log = np.log10(raw(svr.predict(x)) + 1e-6)
+        conductivity = float(raw(0.5 * hgb_log + 0.5 * svr_log)[0])
+        if not math.isfinite(conductivity):
+            raise ValueError("Nonfinite conductivity")
+        return dict(conductivity_mS_cm=conductivity, viscosity_mpa_s=viscosity_mpa_s,
+                    coordination=coordination)
+
+    return infer_viscosity, predict
 
 
 @dataclass
@@ -46,10 +98,7 @@ class CPURelease:
                 raise ValueError("CPU bundle requires Python 3.12")
             if any(metadata.version(n) != v for n,v in meta["dependencies"].items()):
                 raise ValueError("CPU dependency version mismatch")
-            spec = util.spec_from_file_location("atlas_cpu_inference", folder/"inference.py")
-            mod = util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            viscosity, predict = mod.load(folder)
+            viscosity, predict = load_inference(folder, meta)
             viscosity("Li","PF6","EC",1.0)
             predict("A","Li","PF6","EC",1.0)
             return cls(viscosity,predict,meta["release"],tuple(meta["conductivity_modes"]),"LOADED")

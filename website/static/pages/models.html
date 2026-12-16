@@ -13,8 +13,8 @@
 <div class="section-line"><h2>Coordination numbers</h2><span class="badge" data-status="coordination">Checking status…</span></div>
 <p>The automatic mode estimates the cation–anion and cation–solvent coordination numbers from ion identities, molecular descriptors and molality. Each output is a dimensionless average, so a fractional value is meaningful.</p>
 <dl><dt>Fitted models</dt><dd>Two ExtraTrees regressors use the original 40 composition features. The released predictors were refitted on all 5,616 formulations after evaluation. They are separate from the models fitted inside the random and solvent holdouts.</dd>
-<dt>Property source</dt><dd>The fitted model estimates MD-derived coordination. Manual mode uses both values entered by the user. Neither mode retrieves a coordination label as a substitute for a prediction.</dd>
-<dt>Applicability</dt><dd>Single-salt, single-solvent formulations in the OEDB catalog at 298 K. A new solvent requires separate evaluation.</dd></dl></div></section>
+<dt>Property source</dt><dd>The fitted models estimate the cation–anion and cation–solvent coordination numbers derived from OEDB radial distribution functions. Manual mode uses values entered by the user.</dd>
+<dt>Applicability</dt><dd>Single-salt, single-solvent formulations in the OEDB catalog at 298 K, with molality from 0.5–4.0 mol/kg of solvent. A new solvent requires separate evaluation.</dd></dl></div></section>
 <section class="method">
   <div class="method-id">01 / TABULAR</div>
   <div>
@@ -43,7 +43,7 @@
     </dl>
     <h3>HGB-SVR performance</h3>
     <p class="pending">
-      CPU release: newly refitted cases A, C and D. Evaluation used the original Notebook 11 split and solvent holdouts. The portal is limited to the sampled OEDB formulation grid. Predictions do not have calibrated intervals.
+      The CPU release includes cases A, C and D. Evaluation used the original Notebook 11 split and solvent holdouts. Accuracy at intermediate molalities has no independent validation. The displayed estimates have no calibrated prediction intervals.
     </p>
   </div>
 </section>

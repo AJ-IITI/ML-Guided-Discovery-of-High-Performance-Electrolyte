@@ -247,7 +247,7 @@ class Portal(unittest.TestCase):
             {"cation": "Mg"},
             {"anion": "not-in-oedb"},
             {"solvent": "not-in-oedb"},
-            {"concentration_mol_kg": 0.75},
+            {"concentration_mol_kg": 0.25},
             {"temperature_K": 300},
             {"viscosity_mpa_s": 0},
             {"coordination_cation_anion": -1},

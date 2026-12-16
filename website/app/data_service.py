@@ -99,6 +99,11 @@ def domain():
     return {(r["cation"], r["anion"], r["solvent"], r[CONC]) for r in dataset()}
 
 
+@lru_cache(maxsize=1)
+def systems():
+    return {formulation[:3] for formulation in domain()}
+
+
 def summary():
     rows = dataset()
     labels = [r[TARGET] for r in rows if r[TARGET] is not None]
@@ -119,7 +124,7 @@ def summary():
         "choices": choices,
         "solvent_names": {s: SOLVENT_NAMES.get(s, s) for s in choices["solvent"]},
         "salt_pairs": len({k[:2] for k in domain()}),
-        "systems": len({k[:3] for k in domain()}),
+        "systems": len(systems()),
     }
 
 

@@ -1,63 +1,59 @@
 # Electrolyte Atlas
 
-**Phase 3:** follow the [private deployment and local setup guide](DEPLOYMENT.md) for CPU HGB–SVR cases A/C/D, viscosity and Coordination V1. The public-data setup below can run without weights.
+A FastAPI research portal for predicting electrolyte properties at 298 K and exploring the Open Electrolyte Database (OEDB). The site serves the frontend and `/api` from the same origin. The CPU release includes HGB–SVR conductivity cases A, C and D, viscosity, and Coordination V1.
 
-A local research portal for electrolyte ionic conductivity at 298 K. Home introduces the dataset; Explore filters and charts actual OEDB simulation results; Predict validates a seven-input formulation; Models describes HGB-SVR and SMI-TED separately. The models are offline in Phase 1. No training, GPU, checkpoint, API key, external data service or JavaScript build is required.
+## Deployment
+
+The configured [Vercel project](https://vercel.com/che240008004-8947/electrolyte-atlas-iiti) is the target for a single-service FastAPI release. [DEPLOYMENT.md](DEPLOYMENT.md) covers private artifact packaging, environment variables, Railway fallback, verification and rollback. Use the production domain shown on that project after a verified deployment. Its API lives under `/api` on the same domain.
 
 ## Run locally
 
-Use Python 3.10 or later. From the root of a checkout of the `website-mvp` branch:
+From `website/`, use Python 3.12 for the CPU release. The same setup without model variables serves the dataset and model availability views.
 
 ```bash
-cd website
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-coordination.txt
+export COORDINATION_BUNDLE=/absolute/path/to/coordination/bundle
+export ATLAS_CPU_BUNDLE=/absolute/path/to/phase3/release
+export ATLAS_PREVIEW_USER=atlas
+read -rs ATLAS_PREVIEW_PASSWORD
+export ATLAS_PREVIEW_PASSWORD
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-On Windows PowerShell use `.\.venv\Scripts\Activate.ps1` for activation. Open [Home](http://127.0.0.1:8000/), [Explore](http://127.0.0.1:8000/explore), [Predict](http://127.0.0.1:8000/predict) or [Models](http://127.0.0.1:8000/models). Stop with Ctrl+C. To use a different port, change `--port` and the URL. Serve the website through FastAPI, not by opening the HTML files directly.
+The [Windows setup](DEPLOYMENT.md#run-locally-on-windows) uses the same bundles. Open [Home](http://127.0.0.1:8000/), [Explore](http://127.0.0.1:8000/explore), [Predict](http://127.0.0.1:8000/predict) or [Models](http://127.0.0.1:8000/models). The [interactive API schema](http://127.0.0.1:8000/docs) is also available.
 
-## Data and interpretation
+## Predictions and data
 
-The default source is [the repository CSV](../data/raw/oedb_electrolytes_v2026_05_11.csv) from 11 May 2026. It contains **5,616 records; 5,595 have conductivity and 21 do not**. The snapshot spans Li, Na and K, 9 anions and 26 solvents. The 8 sampled molalities are 0.5 through 4.0 mol/kg in steps of 0.5. All choices and supported combinations are read from the file. For an alternate location of the *same* snapshot set `OEDB_DATA_PATH` to an absolute CSV path before starting; restart after changing the file.
-
-- **Provenance:** the conductivity column is from molecular dynamics. An `exp-ID` links a row to a related experiment; it is not an experimental conductivity measurement. See the [dataset paper](https://doi.org/10.1038/s41524-026-02093-y).
-- **Plots:** the distribution counts positive conductivity values per decade. The concentration plot shows medians by cation and sampled molality. Solvent comparisons rank within-filter medians. These are descriptive statistics across the selected records; composition and sample size can differ between groups. View the values table below a chart for exact counts.
-- **Missingness:** blank conductivity stays null in JSON, blank in CSV and “Missing” in the table. It never becomes zero. All plots use the full filtered set, independently of pagination.
-- **Form:** cation, anion, solvent and molality must match an observed combination. Enter viscosity (mPa·s) and the two dimensionless coordination numbers separately, as positive finite numbers. Fractional coordination is allowed. The example copies only the seven inputs; changing the physical values does not alter the source record. Validation is a schema/domain check, not a claim of chemical feasibility or predictive reliability.
+- Predict accepts the exact entered molality from 0.5–4.0 mol/kg of solvent, including decimals between the eight training levels. Values outside the training range return an applicability error. Accuracy at intermediate values has no independent validation. The chemistry must appear in the OEDB catalog as a single salt and a single solvent.
+- Case A estimates conductivity from composition. Case D takes supplied viscosity and predicts coordination for the entered composition and molality. Case C takes supplied viscosity and both coordination numbers. The separate viscosity and coordination buttons run their models at the same entered molality. Case G and SMI-TED are unavailable in this release.
+- Coordination predictions estimate dimensionless RDF-derived cation–anion and cation–solvent coordination numbers under the OEDB definition.
+- Explore shows records from the [11 May 2026 OEDB snapshot](../data/raw/oedb_electrolytes_v2026_05_11.csv). It includes 5,616 records across Li, Na and K, nine anions and 26 solvents. There are 5,595 reported conductivity values and 21 missing values. The sampled molalities are 0.5 through 4.0 mol/kg in steps of 0.5. Set `OEDB_DATA_PATH` to override the snapshot path and restart the service.
+- Conductivity in the snapshot comes from molecular dynamics. `exp-ID` links a row to a related experiment. Plots use all filtered records, independently of pagination. Blank conductivity remains null in JSON and blank in CSV. [OEDB dataset paper](https://doi.org/10.1038/s41524-026-02093-y)
 
 ## API
 
-Interactive schema: [Swagger UI](http://127.0.0.1:8000/docs); machine-readable: `/openapi.json`. The portal UI uses only same-origin assets and API calls.
-
 | Method and path | Returns |
 | --- | --- |
-| GET /api/health | Service, dataset availability and model statuses |
-| GET /api/models/status | Separate availability flags for HGB-SVR and SMI-TED |
-| GET /api/dataset/summary | Counts, chemistry choices, molalities and solvent display names |
-| GET /api/dataset/records | Filtered source rows, stable source-ID order, total count, offset and limit |
-| GET /api/dataset/figures | Distribution bins, concentration medians, solvent medians and counts |
-| GET /api/dataset/export.csv | All filtered records in CSV, including missing labels |
-| POST /api/predict | Validates the formulation; returns HTTP 503 and MODEL_NOT_LOADED when valid, HTTP 422 when invalid |
+| GET `/healthz` | Readiness probe |
+| GET `/api/health`, `/api/models/status` | Dataset and model availability |
+| GET `/api/dataset/summary` | Counts, chemistry choices and sampled molalities |
+| GET `/api/dataset/records` | Filtered source rows in stable ID order, with pagination |
+| GET `/api/dataset/figures` | Summary statistics and plot values for filtered rows |
+| GET `/api/dataset/export.csv` | All filtered source rows |
+| POST `/api/predict` | Requested conductivity predictions and any physical inputs or estimates used |
+| POST `/api/viscosity`, `/api/coordination` | Independent ML estimates for the submitted formulation |
 
-Shared record/figure/export filters: `q` (case-insensitive text), `cation`, `anion`, `solvent`, `concentration` (mol/kg) and `availability=reported|missing`. Pagination is only for records: `offset` ≥ 0 and `limit` between 1 and 200. For example, `/api/dataset/records?cation=Li&anion=PF6&solvent=EC&limit=8`. The API uses source chemical codes, not display names.
+The prediction endpoints return 422 for invalid inputs or out-of-range molality and 503 when the required models are unavailable. In authenticated mode, `/api` and website pages require the preview credentials. Dataset filters include `q`, `cation`, `anion`, `solvent`, `concentration` and `availability=reported|missing`. Records support `offset` and `limit` (1–200).
 
-To exercise POST, open Predict, choose **Use a dataset example**, then **Validate formulation**. Both panels report **NOT LOADED**. The JSON contains a null conductivity and interval per requested model, and a null comparison. A valid request does not cause a fit, file download, lookup of simulated conductivity, or fallback estimate.
-
-## Code and checks
-
-`app/main.py` defines request validation and routes; `app/data_service.py` reads and summarizes the CSV; `app/adapters/` and `app/model_registry.py` isolate model-specific code. `static/pages/` contains the four views; `static/` contains local styles, browser modules and accessible SVG charts. The browser also provides tabular equivalents for charts.
-
-From the activated environment in `website/`:
+## Verification
 
 ```bash
-python -m pip install -r requirements-dev.txt
-python -m unittest discover -s tests -v
+python -m pip install -r requirements-dev.txt -r requirements-coordination.txt
+export TEST_COORDINATION_BUNDLE=/absolute/path/to/coordination/bundle
+export TEST_CPU_BUNDLE=/absolute/path/to/phase3/release
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m unittest discover -s tests -v
 ```
 
-These checks compare the API to the raw CSV, test the no-result and invalid-input cases, check pagination/export and verify that all four pages and their assets are served. For a browser check: filter to Li/PF6/EC, switch among the three plots, export, then select only missing conductivity and confirm the empty plots. On Predict, try an empty form, zero viscosity and a valid dataset example.
-
-See the [Phase 2 integration guide](MODEL_INTEGRATION_AUDIT.md) before enabling prediction or posting metrics.
-
-For repeatable browser checks at 360, 768 and 1440 px, leave the server running and use a second terminal in the same environment. Install `playwright`, run `python -m playwright install chromium`, then run `python tests/check_layout.py http://127.0.0.1:8000`. Alternatively, set `CHROMIUM_PATH` to an existing Chromium executable. Playwright is only for this optional check.
+For a browser regression check, install Playwright and Chromium and run `python tests/check_layout.py http://127.0.0.1:8000` while the service is running. The browser test uses `ATLAS_PREVIEW_USER` and `ATLAS_PREVIEW_PASSWORD` when set. Set `CHROMIUM_PATH` to use an existing Chromium installation.

@@ -1,13 +1,16 @@
 """Load the approved Coordination V1 once per FastAPI process."""
 from dataclasses import dataclass
 from hashlib import sha256
-from importlib import metadata, util
+from importlib import metadata
+import json
 import logging
 import math
 import os
 from pathlib import Path
 import sys
 from typing import Callable
+
+from .features import composition_features
 
 LOG = logging.getLogger(__name__)
 KEYS = ("cation_anion_coordination", "cation_solvent_coordination")
@@ -20,6 +23,19 @@ DIGESTS = {
     "cs.joblib": "e8f92e11f40c8d7c5b3bda3f0e3d7513882f819aa2cab49fe25f86986e623719",
 }
 DEPENDENCIES = {"scikit-learn": "1.8.0", "numpy": "2.3.5", "scipy": "1.17.0", "joblib": "1.5.3"}
+
+
+def load_inference(folder):
+    import joblib
+
+    mapping = json.loads((folder / "mapping.json").read_text(encoding="utf-8"))
+    estimators = [joblib.load(folder / name) for name in ("ca.joblib", "cs.joblib")]
+
+    def predict(cation, anion, solvent, molality):
+        x = composition_features(mapping, cation, anion, solvent, molality)
+        return {key: float(model.predict(x)[0]) for key, model in zip(KEYS, estimators)}
+
+    return predict
 
 
 @dataclass(frozen=True)
@@ -46,10 +62,7 @@ class CoordinationPredictor:
                 source = directory / name
                 if source.is_symlink() or not source.is_file() or sha256(source.read_bytes()).hexdigest() != digest:
                     raise ValueError(f"Bundle integrity check failed for {name}")
-            spec = util.spec_from_file_location("atlas_trusted_coordination", directory / "predict.py")
-            module = util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            predict = module.load_predictor(directory)
+            predict = load_inference(directory)
             example = predict("Li", "PF6", "EC", 1.0)
             if not all(math.isfinite(example[k]) and example[k] > 0 for k in KEYS):
                 raise ValueError("Coordination smoke test failed")
