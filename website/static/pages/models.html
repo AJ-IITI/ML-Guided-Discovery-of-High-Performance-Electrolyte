@@ -1,94 +1,63 @@
-<div class="folio">
-  <span class="kicker">Research tools / 03</span><span class="rule"></span
-  ><span>Model methods</span>
-</div>
+<div class="folio"><span class="kicker">Research tools / 03</span><span class="rule"></span><span>Model methods</span></div>
 <div class="page-head">
   <div class="overline"><i></i> Methods &amp; evaluation</div>
-  <h1>Models and methods</h1>
-  <p>
-    Coordination and conductivity are separate prediction tasks. Availability is reported independently for each model.
-  </p>
+  <h1>Models and research results</h1>
+  <p>Conductivity estimates and OEDB molecular dynamics references at 298 K. The benchmark scores below come from held-out predictions.</p>
 </div>
-<section class="method"><div class="method-id">STRUCTURE</div><div>
-<div class="section-line"><h2>Coordination numbers</h2><span class="badge" data-status="coordination">Checking status…</span></div>
-<p>The automatic mode estimates the cation–anion and cation–solvent coordination numbers from ion identities, molecular descriptors and molality. Each output is a dimensionless average, so a fractional value is meaningful.</p>
-<dl><dt>Fitted models</dt><dd>Two ExtraTrees regressors use the original 40 composition features. The released predictors were refitted on all 5,616 formulations after evaluation. They are separate from the models fitted inside the random and solvent holdouts.</dd>
-<dt>Property source</dt><dd>The fitted models estimate the cation–anion and cation–solvent coordination numbers derived from OEDB radial distribution functions. Manual mode uses values entered by the user.</dd>
-<dt>Applicability</dt><dd>Single-salt, single-solvent formulations in the OEDB catalog at 298 K, with molality from 0.5–4.0 mol/kg of solvent. A new solvent requires separate evaluation.</dd></dl></div></section>
-<section class="method">
-  <div class="method-id">01 / TABULAR</div>
-  <div>
-    <div class="section-line">
-      <h2>HGB-SVR</h2>
-      <span data-status="hgb_svr" class="badge">Checking status…</span>
-    </div>
-    <p>
-      A histogram gradient boosting model accounts for a concentration–viscosity
-      trend and learns a correction. A support vector regressor provides a
-      second estimate. The historical baseline combines the two in
-      log-conductivity space.
-    </p>
-    <dl>
-      <dt>Input representation</dt>
-      <dd>
-        47 original numerical features: ion identities, solvent and anion
-        descriptors, concentration and its derived terms, log viscosity,
-        coordination and derived ratios.
-      </dd>
-      <dt>Prediction target</dt>
-      <dd>
-        log<sub>10</sub>(σ + 10<sup>−6</sup>), with σ expressed in mS/cm. The original inverse
-        transformation is required for reported conductivity.
-      </dd>
-    </dl>
-    <h3>HGB-SVR performance</h3>
-    <p class="pending">
-      The CPU release includes cases A, C and D. Evaluation used the original Notebook 11 split and solvent holdouts. Accuracy at intermediate molalities has no independent validation. The displayed estimates have no calibrated prediction intervals.
-    </p>
+<section class="method"><div class="method-id">Conductivity</div><div>
+  <div class="section-line"><h2>HGB–SVR</h2><span data-status="hgb_svr" class="badge">Checking status…</span></div>
+  <p>Histogram gradient boosting and an RBF support vector regressor, combined with equal weights in log-conductivity space. Case A uses the fixed R2 representation with median imputation and standard scaling. The production Case A model was refit on 5,595 labelled OEDB rows after the matched replay.</p>
+  <div class="table-wrap">
+    <table><thead><tr><th>Case</th><th>Required input</th><th>Descriptors</th><th>Live availability</th></tr></thead><tbody>
+      <tr><th>A</th><td>Cation, anion, solvent and molality</td><td>62</td><td>HGB–SVR and SMI-TED where loaded</td></tr>
+      <tr><th>D</th><td>Composition and viscosity. Both coordination numbers are estimated.</td><td>47</td><td>HGB–SVR</td></tr>
+      <tr><th>C</th><td>Composition, viscosity and both coordination numbers</td><td>47</td><td>HGB–SVR</td></tr>
+      <tr><th>G</th><td>Composition. Viscosity and both coordination numbers are estimated.</td><td>47</td><td>Requires a verified downstream release</td></tr>
+    </tbody></table>
   </div>
-</section>
-<section class="method">
-  <div class="method-id">02 / MOLECULAR</div>
-  <div>
-    <div class="section-line">
-      <h2>SMI-TED</h2>
-      <span data-status="smited" class="badge">Checking status…</span>
-    </div>
-    <p>
-      The selected partial fine-tuning model represents the electrolyte as a
-      sequence of molecular structures and composition values. Part of the
-      pretrained encoder is fine-tuned for conductivity prediction. Its learned
-      molecular representation is combined with the physical features.
-    </p>
-    <dl>
-      <dt>Input representation</dt>
-      <dd>
-        A 768-dimensional molecular representation from the original
-        tokenization and encoding pipeline, combined with the original 47
-        numerical features.
-      </dd>
-      <dt>Required artifacts</dt>
-      <dd>
-        The generic base checkpoint, selected partial fine-tuning checkpoint,
-        tokenizer, exact formulation builder, trained fusion head and fitted
-        numerical preprocessing.
-      </dd>
-    </dl>
-    <h3>SMI-TED performance</h3>
-    <p class="pending">
-      Validation and test metrics await verification against the original
-      partial fine-tuning run.
-    </p>
-  </div>
-</section>
+</div></section>
+<section class="method"><div class="method-id">Molecular encoder</div><div>
+  <div class="section-line"><h2>SMI-TED</h2><span data-status="smited" class="badge">Checking status…</span></div>
+  <p>Case A combines a 768-dimensional representation of the salt and solvent SMILES and their mole percentages with the same 62 composition descriptors. The validation-selected checkpoint tunes the upper two transformer layers and the fusion model. It was trained on 4,475 OEDB conductivity records.</p>
+  <p>Its held-out random test had a higher log R² and a larger raw-scale MAE than HGB–SVR. Five separately trained solvent-holdout models had substantially higher pooled error. Use the random-test results for the deployed checkpoint and the pooled results to assess transfer to OEDB-held-out solvents.</p>
+</div></section>
+<section class="method"><div class="method-id">Auxiliary properties</div><div>
+  <div class="section-line"><h2>Viscosity and coordination</h2><span data-status="coordination" class="badge">Checking status…</span></div>
+  <p>The HGB viscosity model and the two ExtraTrees coordination models use 40 composition descriptors. They return viscosity in mPa·s and dimensionless cation–anion and cation–solvent coordination numbers. OEDB derives the coordination numbers from radial distribution functions (RDFs).</p>
+</div></section>
 <section class="eval-note">
-  <div class="overline">Comparison protocol</div>
-  <h2>Compare like with like</h2>
-  <p>
-    Use matching record IDs and the same split for both models. Select on
-    validation log RMSE, then report held-out raw R<sup>2</sup>, log R<sup>2</sup>, MAE (mS/cm) and
-    log RMSE. Report complete-solvent holdout separately from random-split
-    interpolation.
-  </p>
+  <h2>Held-out conductivity performance</h2>
+  <p>Matched training-only fits reserve validation. Historical Phase 4 fixed R2 fits refit on training plus validation before testing. The pooled rows combine five solvent-held-out folds. These scores apply to the evaluation fits.</p>
+  <div class="table-wrap"><table><thead><tr><th>Protocol</th><th>Model</th><th>Evaluation</th><th>n</th><th>Raw R²</th><th>Log R²</th><th>MAE (mS/cm)</th><th>RMSE (mS/cm)</th></tr></thead><tbody id="benchmark-rows"></tbody></table></div>
+</section>
+<div id="research-figures">
+  <section class="eval-note">
+    <div class="section-line"><h2>Predicted versus MD conductivity</h2></div>
+    <div class="form-grid research-controls">
+      <label>Evaluation<select id="parity-split"><option value="random">Random test</option><option value="pooled">Pooled solvent holdout</option></select></label>
+      <label>Axis scale<select id="parity-scale"><option value="linear">Linear</option><option value="log">Logarithmic</option></select></label>
+    </div>
+    <canvas id="research-parity" role="img" aria-label="Conductivity parity plots for HGB–SVR and SMI-TED"></canvas>
+    <p class="hint" id="parity-caption"></p>
+  </section>
+  <section class="eval-note">
+    <h2>Random versus unseen-solvent error</h2>
+    <canvas id="research-mae" role="img" aria-label="Mean absolute conductivity errors by model and evaluation split"></canvas>
+  </section>
+  <section class="eval-note">
+    <h2>Solvent-wise prediction errors</h2>
+    <label>Evaluation<select id="solvent-split"><option value="pooled">Pooled solvent holdout</option><option value="random">Random test</option></select></label>
+    <canvas id="research-solvents" role="img" aria-label="Mean absolute prediction error by solvent"></canvas>
+  </section>
+  <section class="eval-note">
+    <h2>Conductivity versus molality</h2>
+    <label>Formulation<select id="curve-form"></select></label>
+    <canvas id="research-curve" role="img" aria-label="Reference and predicted conductivity versus molality"></canvas>
+    <p class="hint" id="curve-note"></p>
+  </section>
+</div>
+<section class="eval-note">
+  <h2>Applicability</h2>
+  <p>Known OEDB single-salt, single-solvent formulations and 0.5–4.0 mol/kg of solvent at 298 K. Accuracy between sampled molalities has no independent validation. The reported references come from molecular dynamics. The models do not provide calibrated prediction intervals.</p>
   <a class="textlink" href="/predict">Open the formulation workspace</a>
 </section>

@@ -2,6 +2,8 @@ from contextlib import asynccontextmanager
 import csv
 import io
 import os
+import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -16,6 +18,8 @@ from .model_registry import REGISTRY
 from .adapters.coordination import CoordinationPredictor, KEYS
 from .adapters.phase3 import CPURelease, LOG
 from .access import protect
+from .adapters.case_a import CaseA
+from .adapters.smited import SMITEDPredictor
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -35,17 +39,20 @@ APPLICABILITY = (
 async def lifespan(service: FastAPI):
     service.state.coordination = CoordinationPredictor.startup()
     service.state.cpu_release = CPURelease.startup()
+    service.state.case_a = CaseA.startup()
+    service.state.smited = SMITEDPredictor()
     try:
         yield
     finally:
         service.state.coordination = CoordinationPredictor()
         service.state.cpu_release = CPURelease()
+        service.state.case_a = CaseA()
 
 
 app = FastAPI(
     lifespan=lifespan,
     title="Electrolyte Atlas",
-    version="3.0",
+    version="4.0",
     description="OEDB data and CPU property prediction at continuous molalities of 0.5–4.0 mol/kg.",
 )
 app.middleware("http")(protect)
@@ -58,7 +65,8 @@ def liveness(request: Request):
     if os.environ.get("ATLAS_REQUIRE_MODELS") == "1":
         release = cpu(request)
         auth_configured = bool(os.environ.get("ATLAS_PREVIEW_USER") and os.environ.get("ATLAS_PREVIEW_PASSWORD"))
-        if not (release.viscosity and release.predict and engine(request).fn and auth_configured):
+        r2_ready = not os.environ.get("ATLAS_CASE_A_BUNDLE") or case_a(request).features is not None
+        if not (release.viscosity and release.predict and engine(request).fn and auth_configured and r2_ready):
             return JSONResponse({"status": "unavailable"}, status_code=503)
     return {"status": "ok"}
 
@@ -98,8 +106,24 @@ def health(request: Request):
 @app.get("/api/models/status")
 def statuses(request: Request):
     release = cpu(request)
-    return {"models": {"hgb_svr": release.status("HGB-SVR"), "smited": REGISTRY["smited"].status()},
+    hgb = release.status("HGB-SVR")
+    if case_a(request).features is not None:
+        hgb.update(case_a_version=case_a(request).version, case_a_descriptors=62)
+    return {"models": {"hgb_svr": hgb, "smited": neural(request).status()},
             "coordination": engine(request).status(), "viscosity": release.status("Viscosity")}
+
+
+@lru_cache(maxsize=1)
+def research_results(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+@app.get("/api/research")
+def research():
+    source = os.environ.get("ATLAS_RESEARCH_DATA")
+    if not source:
+        raise HTTPException(404, "Research figures are not installed.")
+    return research_results(source)
 
 
 @app.get("/api/dataset/summary")
@@ -204,6 +228,14 @@ def cpu(request: Request):
     return getattr(request.app.state, "cpu_release", CPURelease())
 
 
+def case_a(request: Request):
+    return getattr(request.app.state, "case_a", CaseA())
+
+
+def neural(request: Request):
+    return request.app.state.smited if hasattr(request.app.state, "smited") else SMITEDPredictor()
+
+
 def formulation_args(form):
     return (form.cation, form.anion, form.solvent, form.concentration_mol_kg)
 
@@ -262,9 +294,25 @@ def predict(form: Formulation, request: Request):
     vp={"source":"manual" if v is not None else None,"viscosity_mpa_s":v}
     ca,cs=(coordination[k] for k in KEYS)
     warning=[APPLICABILITY]
+    args = formulation_args(form)
+    reference = ds.exact_reference().get(args)
+    intermediate = form.concentration_mol_kg not in ds.sampled_molalities()
+    if intermediate:
+        warning.append("This molality is between sampled OEDB concentrations.")
     if "hgb_svr" in form.models:
         model={**release.status("HGB-SVR"),"configuration":key,"conductivity_mS_cm":None,"interval_mS_cm":None}
-        if release.predict and key in release.modes and (key not in ("D","G") or coordination["source"]=="model"):
+        upgraded = case_a(request)
+        if key == "A" and upgraded.features is not None:
+            try:
+                value = upgraded.predict(*args)
+                model.update(conductivity_mS_cm=value, version=upgraded.version, descriptors=62,
+                             status="LOADED", loaded=True)
+            except Exception:
+                LOG.exception("Case A R2 inference failed")
+                model["status"] = "INFERENCE_UNAVAILABLE"
+        elif key == "A" and os.environ.get("ATLAS_CASE_A_BUNDLE"):
+            model.update(status="INFERENCE_UNAVAILABLE", loaded=False)
+        elif release.predict and key in release.modes and (key not in ("D","G") or coordination["source"]=="model"):
             try:
                 predict_args=dict(viscosity_mpa_s=v,coordination=(ca,cs),coordination_predict=lambda *_:coordination)
                 value=release.predict(key,*formulation_args(form),**predict_args)
@@ -287,13 +335,30 @@ def predict(form: Formulation, request: Request):
             warning.append(f"{title} is outside the observed solvent range ({low:.4g}–{high:.4g}).")
     results={}
     for k in form.models:
-        results[k]=model if k=="hgb_svr" else {**REGISTRY[k].status(),"conductivity_mS_cm":None,"interval_mS_cm":None}
+        if k == "hgb_svr":
+            results[k] = model
+            continue
+        smited = neural(request)
+        item = {**smited.status(), "conductivity_mS_cm": None, "interval_mS_cm": None}
+        if key == "A" and smited.origin and smited.token:
+            try:
+                value = smited.predict(form)
+                item.update(smited.status(), configuration="A", conductivity_mS_cm=value)
+            except (OSError, ValueError, KeyError, TypeError):
+                LOG.warning("SMI-TED worker unavailable for requested formulation")
+                item["status"] = "INFERENCE_UNAVAILABLE"
+        elif key != "A" and item["loaded"]:
+            item["status"] = "CASE_A_ONLY"
+        results[k] = item
+    both = [results.get(k, {}).get("conductivity_mS_cm") for k in ("hgb_svr", "smited")]
+    difference = both[0] - both[1] if all(v is not None for v in both) else None
     has_value=any(p["conductivity_mS_cm"] is not None for p in results.values())
     partial=coordination["source"]=="model" and not has_value
     return JSONResponse(status_code=200 if has_value or partial else 503,content={
         "status":"RESULT" if has_value else ("COORDINATION_ONLY" if partial else "MODEL_NOT_LOADED"),
         "input_valid":True,"mode":ui_mode,"formulation":form.model_dump(exclude={"models","coordination_mode"},exclude_none=True),
-        "coordination":coordination,"viscosity":vp,"predictions":results,"comparison_mS_cm":None,"domain_warnings":warning,
+        "coordination":coordination,"viscosity":vp,"predictions":results,"comparison_mS_cm":difference,"domain_warnings":warning,
+        "oedb_reference":reference, "intermediate_molality":intermediate,
     })
 
 

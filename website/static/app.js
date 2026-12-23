@@ -10,6 +10,8 @@ async function init() {
     document
       .querySelectorAll("[data-status]")
       .forEach((el) => toolStatus(el, models[el.dataset.status]));
+    const { research } = await import("./research.js");
+    await research();
     return;
   }
   const s = await get("/api/dataset/summary");

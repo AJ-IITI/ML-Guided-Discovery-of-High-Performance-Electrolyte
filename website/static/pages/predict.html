@@ -20,7 +20,11 @@
   </fieldset>
   <fieldset><legend>Physical inputs</legend>
     <label id="viscosity-input" hidden>Viscosity (mPa·s)<input name="viscosity_mpa_s" type="number" step="any" min="0" inputmode="decimal" disabled></label>
-    <label>Prediction mode<select name="coordination_mode"><option value="composition" selected>Composition only — direct HGB-SVR</option><option value="automatic">Viscosity + automatic coordination</option><option value="manual">Advanced — supply viscosity and coordination</option></select></label>
+    <label>Prediction mode<select name="coordination_mode"><option value="composition" selected>Case A · Composition only</option><option value="automatic">Case D · Supply viscosity</option><option value="manual">Case C · Supply viscosity and coordination</option></select></label>
+    <label id="composition-model">Case A conductivity model
+      <select name="model_choice"><option value="hgb_svr" selected>HGB–SVR</option><option value="smited">SMI-TED</option><option value="both">Compare both models</option></select>
+    </label>
+    <p id="model-help" class="hint" hidden></p>
     <p id="mode-help" class="hint">Only composition and molality enter the coordination model. Viscosity is reserved for conductivity prediction.</p>
     <div id="manual-inputs" class="form-grid" hidden>
       <label>Cation–anion coordination<input name="coordination_cation_anion" type="number" step="any" min="0" inputmode="decimal" disabled></label>
@@ -39,7 +43,7 @@
 <p class="hint" id="coord-source"></p>
 <p>Viscosity: <strong id="viscosity-result">—</strong> <span id="viscosity-source"></span></p>
 <h2>Conductivity</h2><div id="model-panels"></div>
-<div class="compare"><strong>Difference (HGB-SVR minus SMI-TED)</strong><p id="comparison">Requires both conductivity predictions.</p>
+<div class="compare"><strong>OEDB MD reference</strong><p id="oedb-reference">Submit a formulation to check for an exact OEDB record.</p><strong>Difference (HGB-SVR minus SMI-TED)</strong><p id="comparison">Requires both conductivity predictions.</p>
 <strong>Prediction interval</strong><p id="interval">Prediction interval not calibrated.</p>
 <strong>Applicability</strong><p id="domain">Known OEDB formulations at 298 K. Accuracy at intermediate molalities has no independent validation.</p></div>
 <a class="textlink" href="/models">Model methods and availability</a></section></div>

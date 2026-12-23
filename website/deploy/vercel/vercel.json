@@ -3,7 +3,7 @@
   "framework": "fastapi",
   "functions": {
     "app.py": {
-      "includeFiles": "{website/static/**,data/raw/**,private-coordination/**,private-cpu/**}",
+      "includeFiles": "{website/static/**,data/raw/**,private-coordination/**,private-cpu/**,private-case-a/**,private-research.json}",
       "maxDuration": 60
     }
   }

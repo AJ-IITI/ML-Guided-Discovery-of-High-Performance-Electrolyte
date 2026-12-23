@@ -27,7 +27,7 @@ The [Windows setup](DEPLOYMENT.md#run-locally-on-windows) uses the same bundles.
 ## Predictions and data
 
 - Predict accepts the exact entered molality from 0.5–4.0 mol/kg of solvent, including decimals between the eight training levels. Values outside the training range return an applicability error. Accuracy at intermediate values has no independent validation. The chemistry must appear in the OEDB catalog as a single salt and a single solvent.
-- Case A estimates conductivity from composition. Case D takes supplied viscosity and predicts coordination for the entered composition and molality. Case C takes supplied viscosity and both coordination numbers. The separate viscosity and coordination buttons run their models at the same entered molality. Case G and SMI-TED are unavailable in this release.
+- Case A estimates conductivity from composition. Case D takes supplied viscosity and predicts coordination for the entered composition and molality. Case C takes supplied viscosity and both coordination numbers. The separate viscosity and coordination buttons run their models at the same entered molality. The original deployed package lacks Case G and SMI-TED. The R2 package supports a separate SMI-TED worker.
 - Coordination predictions estimate dimensionless RDF-derived cation–anion and cation–solvent coordination numbers under the OEDB definition.
 - Explore shows records from the [11 May 2026 OEDB snapshot](../data/raw/oedb_electrolytes_v2026_05_11.csv). It includes 5,616 records across Li, Na and K, nine anions and 26 solvents. There are 5,595 reported conductivity values and 21 missing values. The sampled molalities are 0.5 through 4.0 mol/kg in steps of 0.5. Set `OEDB_DATA_PATH` to override the snapshot path and restart the service.
 - Conductivity in the snapshot comes from molecular dynamics. `exp-ID` links a row to a related experiment. Plots use all filtered records, independently of pagination. Blank conductivity remains null in JSON and blank in CSV. [OEDB dataset paper](https://doi.org/10.1038/s41524-026-02093-y)
@@ -57,3 +57,9 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m unittest discover -s tests -v
 ```
 
 For a browser regression check, install Playwright and Chromium and run `python tests/check_layout.py http://127.0.0.1:8000` while the service is running. The browser test uses `ATLAS_PREVIEW_USER` and `ATLAS_PREVIEW_PASSWORD` when set. Set `CHROMIUM_PATH` to use an existing Chromium installation.
+
+## Case A R2 release
+
+The R2 update adds 22 frozen molecular graph descriptors to the 40 existing composition descriptors. It keeps the same 298 K applicability domain and uses the exact submitted molality. Compare mode displays HGB–SVR and the optional SMI-TED worker's predictions independently alongside any exact OEDB MD record. Cases C, D and the standalone property models still load the pinned Phase 3 and Coordination V1 bundles.
+
+Use [the Windows setup](LOCAL_WINDOWS.md) for the private dual-service package. The [release notes](DEPLOYMENT.md#case-a-r2-and-the-smited-worker) describe the model export, verification and hosting requirements.

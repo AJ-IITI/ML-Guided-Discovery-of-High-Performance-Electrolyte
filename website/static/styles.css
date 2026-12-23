@@ -880,3 +880,9 @@ tbody tr:nth-child(even) {
 .chart .matrix { border-collapse:collapse; font-size:.82rem; }
 .chart .matrix td,.chart .matrix th { text-align:left; padding:.55rem; white-space:normal; }
 @media (max-width:700px) { .tabs button { padding:.45rem .2rem; } }
+
+#research-figures canvas { display: block; width: 100%; margin-top: 0.8rem; }
+.research-controls { max-width: 34rem; }
+.eval-note .table-wrap, .method .table-wrap { overflow-x: auto; }
+#benchmark-rows td { font-variant-numeric: tabular-nums; }
+.method > div:last-child { min-width: 0; }

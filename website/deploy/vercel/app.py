@@ -24,6 +24,13 @@ for name in ("ca.joblib", "cs.joblib"):
 
 os.environ["COORDINATION_BUNDLE"] = str(coordination)
 os.environ["ATLAS_CPU_BUNDLE"] = str(root / "private-cpu")
+case_a = root / "private-case-a"
+if case_a.is_dir():
+    os.environ["ATLAS_CASE_A_BUNDLE"] = str(case_a)
+    os.environ["ATLAS_CASE_A_MANIFEST_SHA256"] = (case_a/"pin.sha256").read_text().strip()
+research = root / "private-research.json"
+if research.is_file():
+    os.environ["ATLAS_RESEARCH_DATA"] = str(research)
 os.environ["ATLAS_REQUIRE_MODELS"] = "1"
 for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "LOKY_MAX_CPU_COUNT"):
     os.environ.setdefault(key, "1")

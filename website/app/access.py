@@ -12,7 +12,7 @@ async def protect(request, call_next):
         return await call_next(request)
     user = os.environ.get("ATLAS_PREVIEW_USER", "")
     password = os.environ.get("ATLAS_PREVIEW_PASSWORD", "")
-    if user or password or os.environ.get("COORDINATION_BUNDLE") or os.environ.get("ATLAS_CPU_BUNDLE") or os.environ.get("ATLAS_REQUIRE_MODELS") == "1":
+    if user or password or any(os.environ.get(key) for key in ("COORDINATION_BUNDLE","ATLAS_CPU_BUNDLE","ATLAS_CASE_A_BUNDLE","ATLAS_RESEARCH_DATA","ATLAS_SMITED_URL")) or os.environ.get("ATLAS_REQUIRE_MODELS") == "1":
         if not user or not password:
             return JSONResponse({"status": "PREVIEW_AUTH_NOT_CONFIGURED"}, status_code=503)
         auth = request.headers.get("authorization", "").partition(" ")

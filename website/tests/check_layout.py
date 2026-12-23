@@ -5,6 +5,7 @@ Install Playwright and Chromium (see README). This does not change data or load 
 
 import argparse
 import os
+import re
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -60,7 +61,7 @@ def check(url):
                     if route == "/predict":
                         loaded = page.locator("#model-panels .status").first.inner_text() == "LOADED"
                         expect(page.locator("#model-panels .status")).to_have_text(
-                            ["LOADED" if loaded else "NOT LOADED", "NOT LOADED"]
+                            ["LOADED" if loaded else "NOT LOADED", re.compile(r"^(LOADED|NOT LOADED|INFERENCE_UNAVAILABLE)$")]
                         )
                         page.locator("#example").click()
                         expect(page.locator("#form-result")).to_contain_text(
@@ -73,7 +74,7 @@ def check(url):
                         molality.fill("5")
                         expect(page.locator("#molality-warning")).to_contain_text("outside")
                         molality.fill("1.23")
-                        expect(page.locator("#molality-warning")).to_be_hidden()
+                        expect(page.locator("#molality-warning")).to_contain_text("Between sampled")
                         if loaded:
                             for mode, value in (("composition", "1.23"), ("automatic", "2.65")):
                                 page.select_option("[name=coordination_mode]", mode)

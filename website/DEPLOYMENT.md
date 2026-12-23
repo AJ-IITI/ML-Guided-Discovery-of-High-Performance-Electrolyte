@@ -49,3 +49,31 @@ $env:ATLAS_PREVIEW_PASSWORD = Read-Host 'Choose a private preview password'
 - Check all four website views and the form on mobile and desktop. Verify dataset plots and CSV export. The browser regression command and model-bundle test environment are in [README.md](README.md#verification).
 - For hosted numerical parity, `tests/verify_hosted_release.py` exercises the authenticated prediction, viscosity and coordination routes in-process. Run it from a private Vercel upload directory with the dev dependencies and local test credentials to produce reference JSON. A protected verification build can run `verify` inside the FastAPI lifespan after model startup. Keep the reference private and use existing hosting credentials inside the deployed process.
 - The fitted models cover known single-salt, single-solvent OEDB chemistries at 298 K. Accuracy at intermediate molalities has no independent validation. The current release disables extrapolation. It does not include case G, SMI-TED or calibrated prediction intervals.
+
+## Case A R2 and the SMI-TED worker
+
+The original production image contains the rollback Case A with 40 features. Its Phase 3 and Coordination V1 packages continue to provide cases C and D, viscosity and coordination in the R2 release. The Phase 4 research archive has familiar and fold-0 Case G candidates with dedicated downstream fits and auxiliary models. Those evaluation candidates are not full-data release models. Case G stays disabled.
+
+### Produce the private tabular release
+
+From the repository root, with the pinned website numerical dependencies installed:
+
+```text
+python website/build_case_a.py PRIVATE_ATLAS_INPUTS NEW_CASE_A_DIR
+python website/build_research_figures.py PRIVATE_ATLAS_INPUTS/reference PRIVATE_RESEARCH_JSON
+python website/prepare_private_release.py --bundle PRIVATE_ATLAS_INPUTS/private/bundle --cpu-bundle PRIVATE_ATLAS_INPUTS/private/release --case-a NEW_CASE_A_DIR --research PRIVATE_RESEARCH_JSON --platform vercel --output PRIVATE_PORTAL_DIR
+```
+
+The builder checks all 5,616 rows against the archived feature matrix, replays the train-only 4,475-record fit and 560-record test, and only then fits the release on all 5,595 conductivity labels. The archived and replay metrics correspond to the held-out fit. The exported model manifest pins the dependency versions, model and lookup checksums, and verification fixtures. The research JSON is served through the authenticated API. Keep it and the model directories outside public static assets.
+
+### Produce and serve the private SMI-TED release
+
+`export_smited.py --help` lists the four inputs and output directory. The exporter checks the pretrained and selected weight hashes, restores the upper two layers and all fitted preprocessing, and replays the complete random test. Use the training package's matching Transformers, Tokenizers, RDKit, scikit-learn and NumPy versions with Torch 2.11.0. Install ONNX and ONNX Runtime 1.32.0 for the CPU export. The original `best.pt` stays intact. The derived ONNX graph stores large weight tensors in FP16 and evaluates in FP32. The private verification report records CPU vs archived GPU differences and ONNX vs restored CPU differences.
+
+```text
+python website/prepare_smited_worker.py --export PRIVATE_ONNX_EXPORT --features NEW_CASE_A_DIR --output PRIVATE_WORKER_DIR
+```
+
+Add `--split` for a private file-based deployment that needs upload-sized parts. The worker recombines the parts before checking the exported model SHA-256. Host it separately from the portal to keep Torch and the large checkpoint out of the main Vercel function. The ONNX worker uses FastAPI, NumPy and ONNX Runtime. Both its readiness and prediction routes require the dedicated bearer token. Set a sensitive `ATLAS_SMITED_TOKEN` on the worker. Configure that token and the worker HTTPS origin in `ATLAS_SMITED_URL` on the portal. The existing Atlas login variables are separate.
+
+A new cloud worker must pass an authenticated readiness check, API comparison at grid and intermediate molalities, and frontend comparison before enabling production. Preserve the previous production deployment and test a protected portal preview first. For a local demonstration, use [Windows setup](LOCAL_WINDOWS.md). No additional paid host is required for the local package.

@@ -104,6 +104,22 @@ def systems():
     return {formulation[:3] for formulation in domain()}
 
 
+@lru_cache(maxsize=1)
+def sampled_molalities():
+    return {r[CONC] for r in dataset()}
+
+
+@lru_cache(maxsize=1)
+def exact_reference():
+    return {
+        (r["cation"],r["anion"],r["solvent"],r[CONC]):
+        {"id":r["id"], "source":"OEDB molecular dynamics", **{
+            field:r[field] for field in (TARGET,"viscosity_mpa_s","coordination_cation_anion","coordination_cation_solvent")
+        }}
+        for r in dataset()
+    }
+
+
 def summary():
     rows = dataset()
     labels = [r[TARGET] for r in rows if r[TARGET] is not None]

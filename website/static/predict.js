@@ -13,6 +13,11 @@ export async function predict(s) {
   if(state.models.hgb_svr.configurations?.includes("G")){
     fields.coordination_mode.add(new Option("Composition only — hierarchical HGB-SVR","hierarchical"));
   }
+  const smitedAvailable=state.models.smited.loaded;
+  if(!smitedAvailable){
+    for(const value of ["smited","both"]) fields.model_choice.querySelector(`[value="${value}"]`).disabled=true;
+    $("model-help").textContent="SMI-TED live inference is unavailable on this instance. Research results are on the Models page.";
+  }
   let generation=0;
   const fmt=v=>v==null?"—":String(Number(v.toPrecision(5)));
   const renderCoordination=(anion,solvent,source)=>{
@@ -40,11 +45,14 @@ export async function predict(s) {
     $("coord-source").textContent=fields.coordination_mode.value==="manual"?"Manual values will be labelled as supplied.":(state.coordination.loaded?"Model available · "+state.coordination.version:"Coordination model not loaded on this instance.");
     $("domain").textContent=applicability;
     $("comparison").textContent="Requires both conductivity predictions.";
+    $("oedb-reference").textContent="Submit a formulation to check for an exact OEDB record.";
     $("interval").textContent="Prediction interval not calibrated.";renderViscosity(null);panels(state.models);
   }
   function mode(){
     const selected=fields.coordination_mode.value, manual=selected==="manual";
     const usesViscosity=manual || selected==="automatic";
+    $("composition-model").hidden=selected!=="composition";
+    $("model-help").hidden=selected!=="composition"||smitedAvailable;
     $("manual-inputs").hidden=!manual;
     $("viscosity-input").hidden=!usesViscosity;
     fields.viscosity_mpa_s.disabled=!usesViscosity;
@@ -60,8 +68,12 @@ export async function predict(s) {
     const positive=Number.isFinite(value)&&value>0;
     molality.setCustomValidity(molality.value&&!positive?"Enter a finite molality greater than zero.":"");
     const warning=$("molality-warning");
-    warning.hidden=!(positive&&(value<0.5||value>4.0));
-    warning.textContent=warning.hidden?"":"This concentration is outside the model’s training range of 0.5–4.0 mol/kg. Extrapolation has not been validated and is unavailable for the current CPU release.";
+    const outside=positive&&(value<0.5||value>4.0);
+    const intermediate=positive&&!outside&&!s.choices.concentration_mol_kg.includes(value);
+    warning.hidden=!outside&&!intermediate;
+    warning.className=outside?"message bad":"hint";
+    warning.textContent=outside?"This concentration is outside the model’s training range of 0.5–4.0 mol/kg."
+      :intermediate?"Between sampled OEDB concentrations. Inference uses this exact molality.":"";
   }
   f.addEventListener("input",()=>{reset();validate();});
   fields.coordination_mode.addEventListener("change",mode);mode();
@@ -102,6 +114,9 @@ export async function predict(s) {
   f.onsubmit=async e=>{
     e.preventDefault();validate();if(!f.reportValidity())return;
     const seq=++generation,body=Object.fromEntries(new FormData(f)),button=f.querySelector("[type=submit]");
+    const choice=body.coordination_mode==="composition"?fields.model_choice.value:"hgb_svr";
+    delete body.model_choice;
+    body.models=choice==="both"?["hgb_svr","smited"]:[choice];
     for(const key of ["concentration_mol_kg","viscosity_mpa_s",...cn])if(key in body)body[key]=fields[key].valueAsNumber;
     button.disabled=true;msg.textContent="Evaluating…";msg.className="message";
     try {
@@ -114,10 +129,14 @@ export async function predict(s) {
       renderCoordination(c.cation_anion_coordination,c.cation_solvent_coordination,c.source);
       $("coord-source").textContent=c.source==="manual"?"Source: supplied values; these are not model predictions.":c.source==="model"?"Source: composition-based ML prediction · "+c.version:c.status==="NOT_REQUIRED"?"Not used in direct composition mode.":"Coordination prediction unavailable.";
       panels(out.predictions);$("domain").textContent=out.domain_warnings.join(" ");
+      const ref=out.oedb_reference;
+      $("oedb-reference").textContent=ref
+        ? (ref.ionic_conductivity_ms_cm==null?"Conductivity not reported":`${fmt(ref.ionic_conductivity_ms_cm)} mS/cm`)+` · MD record ${ref.id}`
+        : "No exact OEDB reference at this molality.";
       $("comparison").textContent=out.comparison_mS_cm==null?"Requires both conductivity predictions.":fmt(out.comparison_mS_cm)+" mS/cm";
       const intervals=Object.values(out.predictions).filter(x=>Array.isArray(x.interval_mS_cm)&&x.interval_mS_cm.length===2);
       if(intervals.length)$("interval").textContent=intervals.map(x=>x.model+": "+x.interval_mS_cm.map(fmt).join("–")+" mS/cm").join("; ");
-      msg.textContent=out.status==="RESULT"?"Conductivity estimated by the selected CPU model.":"Formulation validated; no conductivity was predicted.";
+      msg.textContent=out.status==="RESULT"?"Conductivity estimated by the selected model(s).":"Formulation validated; no conductivity was predicted.";
     }catch(e){if(seq===generation){msg.className="message bad";msg.textContent=e.message;}}finally{button.disabled=false;}
   };
 }
