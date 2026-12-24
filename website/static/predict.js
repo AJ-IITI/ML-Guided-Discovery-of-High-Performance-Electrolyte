@@ -2,6 +2,7 @@ import { byId as $, choices, get, error, toolStatus, chemicalLabel } from "./ui.
 
 export async function predict(s) {
   const f=$("prediction-form"), fields=f.elements, msg=$("form-result");
+  f.addEventListener("submit", event=>event.preventDefault());
   const cn=["coordination_cation_anion","coordination_cation_solvent"];
   const identities=["cation","anion","solvent"];
   const composition=[...identities,"concentration_mol_kg"];
@@ -139,4 +140,6 @@ export async function predict(s) {
       msg.textContent=out.status==="RESULT"?"Conductivity estimated by the selected model(s).":"Formulation validated; no conductivity was predicted.";
     }catch(e){if(seq===generation){msg.className="message bad";msg.textContent=e.message;}}finally{button.disabled=false;}
   };
+  fields.model_choice.disabled=false;
+  for(const button of f.querySelectorAll(".actions button")) button.disabled=false;
 }

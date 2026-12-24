@@ -23,17 +23,34 @@ def run(origin, screenshot_dir=None):
             page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
             page.on("response", lambda response: errors.append(
                 f"{response.status} {response.url}") if "/api/" in response.url and response.status >= 400 else None)
+            page.add_init_script("""
+                const originalFetch = window.fetch.bind(window);
+                const modelStatusGate = new Promise(resolve => { window.releaseModelStatus = resolve; });
+                window.fetch = async (resource, options) => {
+                    if (location.pathname === "/predict" && String(resource).endsWith("/api/models/status")) {
+                        window.modelStatusRequested = true;
+                        await modelStatusGate;
+                    }
+                    return originalFetch(resource, options);
+                };
+            """)
             assert page.goto(origin+"/predict",timeout=60000).ok
+            page.wait_for_function("window.modelStatusRequested === true")
+            submit = page.locator('button[type="submit"]')
+            models = page.locator('[name="model_choice"]')
+            expect(submit).to_be_disabled()
+            expect(models).to_be_disabled()
+            page.evaluate("window.releaseModelStatus()")
             for name,value in (("cation","Li"),("anion","PF6"),("solvent","EC")):
                 page.locator(f'[name="{name}"]').select_option(value)
-            models = page.locator('[name="model_choice"]')
             expect(models).to_have_value("hgb_svr")
+            expect(submit).to_be_enabled()
             models.select_option("both")
             m = page.locator('[name="concentration_mol_kg"]')
             for concentration in (1.0,1.25):
                 m.fill(str(concentration))
                 with page.expect_response(lambda r: r.url.endswith("/api/predict"),timeout=60000) as found:
-                    page.locator('button[type="submit"]').click()
+                    submit.click()
                 res=found.value
                 assert res.ok
                 values=res.json()
